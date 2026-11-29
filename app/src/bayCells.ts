@@ -31,7 +31,7 @@ export function bayCells(plan: Plan, bay: number, filter: Filter): { cells: Map<
   // and so do moved reefers (restow) in DISCH mode (a loading reefer planned for the same slot comes later, so it gives way)
   const atArrival = (r: Reefer) => !!r.carried || placed(r, filter) !== r;
   const inBay = plan.reefers
-    .filter(r => placed(r, filter).plugBay === bay && (!r.carried || filter.mode === 'pod'))
+    .filter(r => placed(r, filter).plugBay === bay && (!r.carried || filter.mode === 'pod' || filter.mode === 'board'))
     .sort((a, b) => Number(atArrival(a)) - Number(atArrival(b)));
   for (const r of inBay) {
     const p = placed(r, filter);

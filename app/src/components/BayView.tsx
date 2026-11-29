@@ -120,7 +120,8 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now }: Pr
       <p class="muted small">
         {plan.slots.some(p => { const b = +p.slice(0, 2); return b % 2 === 1 && plugBayOf(b) === bay; }) &&
           `20A / 20F = 20' container aft (${pad2(bay + 1)}) / fore (${pad2(bay - 1)}). Two 20's in one slot are shown one above the other. `}
-        {filter.mode !== 'all' && filter.port && `Only ${filter.mode === 'pol' ? 'LOAD' : 'DISCH'} ${filter.port} reefers are shown; ALL shows the whole ship.`}
+        {filter.mode === 'board' && 'Reefers on board now: those that travel on past this port by the plan, plus anything marked Connected here. Disconnected / discharged are in DISCH; ALL shows the whole plan.'}
+        {(filter.mode === 'pol' || filter.mode === 'pod') && filter.port && `Only ${filter.mode === 'pol' ? 'LOAD' : 'DISCH'} ${filter.port} reefers are shown; ALL shows the whole ship.`}
       </p>
       {foundHere.length > 0 && (
         <div class="card">

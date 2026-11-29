@@ -59,7 +59,7 @@ export function App() {
   const [open, setOpen] = useState<Reefer | null>(null);
   const ui0 = loadUi();
   const [uiFilter, setFilter] = useState<Filter>(ui0.filter);
-  const filter: Filter = { ...uiFilter, planPort: plan?.currentPort };
+  const filter: Filter = { ...uiFilter, planPort: plan?.currentPort, ports: plan?.ports, marks };
   const [quickMark, setQuickMark] = useState<boolean>(ui0.quickMark);
   const [layout, setLayout] = useState<BaysLayout>(ui0.layout === 'overview' ? 'overview' : 'tiles');
   const [now, setNow] = useState(Date.now());
@@ -79,7 +79,7 @@ export function App() {
 
   // a port must be chosen in LOAD / DISCH mode
   useEffect(() => {
-    if (plan && uiFilter.mode !== 'all' && !uiFilter.port) setFilter({ ...uiFilter, port: plan.currentPort || plan.ports[0] || '' });
+    if (plan && (uiFilter.mode === 'pol' || uiFilter.mode === 'pod') && !uiFilter.port) setFilter({ ...uiFilter, port: plan.currentPort || plan.ports[0] || '' });
   }, [plan, uiFilter]);
 
   const overdue = plan ? plan.reefers.filter(r => isOverdue(marks[r.cont], settings.remindHours, now)) : [];
@@ -122,9 +122,10 @@ export function App() {
           <div class="seg">
             <button class={filter.mode === 'pol' ? 'on' : ''} onClick={() => setMode('pol')}>LOAD</button>
             <button class={filter.mode === 'pod' ? 'on' : ''} onClick={() => setMode('pod')}>DISCH</button>
+            <button class={filter.mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}>ON BOARD</button>
             <button class={filter.mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>ALL</button>
           </div>
-          {filter.mode !== 'all' && (
+          {(filter.mode === 'pol' || filter.mode === 'pod') && (
             <select value={filter.port} onChange={e => setFilter({ ...uiFilter, port: (e.target as HTMLSelectElement).value })} aria-label="Port">
               {plan.ports.map(p => <option value={p}>{p}</option>)}
             </select>

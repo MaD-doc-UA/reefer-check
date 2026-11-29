@@ -1,5 +1,5 @@
 // Presentation helpers: colour category (same priority as the Excel Overview) and port filter.
-import { parsePos, plugBayOf, statusOf, type Mark, type Reefer } from './model';
+import { parsePos, plugBayOf, statusOf, type Mark, type Marks, type Reefer } from './model';
 
 export type Category = 'attention' | 'note' | 'ct' | 'ca' | 'pharma' | 'superfreezer' | 'gas' | 'normal';
 
@@ -30,12 +30,31 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   normal: 'Normal',
 };
 
-/** mode 'pol' = LOAD at port, 'pod' = DISCH at port. */
+/** mode 'pol' = LOAD at port, 'pod' = DISCH at port, 'board' = reefers on board now (morning check). */
 export interface Filter {
-  mode: 'all' | 'pol' | 'pod';
+  mode: 'all' | 'pol' | 'pod' | 'board';
   port: string;
   /** CURRENT PORT of the loaded plan (not saved): restow belongs to that port only */
   planPort?: string;
+  /** voyage order of the plan's ports and the marks (not saved): the 'board' mode needs both */
+  ports?: string[];
+  marks?: Marks;
+}
+
+/**
+ * On board now. A mark decides: connected = on board; disconnected / discharged have the DISCH list.
+ * No mark yet: the plan decides = what travels on past the current port (POD after it; loaded at an earlier port, or
+ * kept from the arrival plan). What is discharged or loaded here appears only once marked Connected.
+ */
+export function onBoard(r: Reefer, f: Filter): boolean {
+  const s = statusOf(f.marks?.[r.cont]);
+  if (s) return s === 'connected';
+  const ports = f.ports ?? [], cur = f.planPort ? ports.indexOf(f.planPort) : -1;
+  if (cur < 0) return !!r.carried;
+  const pod = ports.indexOf(r.pod);
+  if (r.carried) return pod < 0 || pod > cur;
+  const pol = ports.indexOf(r.pol);
+  return pol >= 0 && pol < cur && (pod < 0 || pod > cur);
 }
 
 /**
@@ -62,6 +81,7 @@ export function restowHere(r: Reefer, f: Filter): boolean {
  * LOAD shows what is plugged in here: POL = port plus restow (at the final slot), whatever POL the planner gave it.
  */
 export function passes(r: Reefer, f: Filter): boolean {
+  if (f.mode === 'board') return onBoard(r, f);
   if (r.carried) return f.mode === 'pod' && (!f.port || r.pod === f.port); // arrival-plan reefers to discharge: DISCH mode only
   if (f.mode === 'all' || !f.port) return true;
   return (f.mode === 'pol' ? r.pol === f.port : r.pod === f.port) || restowHere(r, f);
@@ -87,6 +107,7 @@ export function isDone(m: Mark | undefined, f: Filter): boolean {
 }
 
 export function doneLabel(f: Filter): string {
+  // 'board': done = connected (marked), the rest is on board by the plan but not checked yet
   return f.mode === 'pod' ? 'discharged' : 'connected';
 }
 
