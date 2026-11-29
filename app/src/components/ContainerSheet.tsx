@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { BAY_GROUPS, TAGS, bayGroupLabel, fmtElapsed, pad2, plugBayOf, statusOf, type Reefer, type Status, type Tag } from '../model';
+import { BAY_GROUPS, TAGS, bayGroupLabel, fmtElapsed, fmtWhen, pad2, plugBayOf, statusOf, type Reefer, type Status, type Tag } from '../model';
 import { markFound, setNote, setStatus, setTags, useStore } from '../store';
 import { CATEGORY_LABEL, categoryOf, fmtNum, fmtPos, fmtTemp, type Filter } from '../view';
 
@@ -47,10 +47,7 @@ function actionsFor(status: Status | undefined, mode: Filter['mode'], restow: bo
   }
 }
 
-function fmtTime(iso?: string): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
+const fmtTime = fmtWhen;
 
 const ROW_ORDER = [14, 12, 10, 8, 6, 4, 2, 1, 3, 5, 7, 9, 11, 13];
 
@@ -156,9 +153,9 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
           </button>
         ))}
         <div class="muted small center stamps">
-          {m?.loadedAt && <span>connected by {m.loadedBy || '?'} · {fmtTime(m.loadedAt)}</span>}
-          {m?.disconnectedAt && <span>disconnected by {m.disconnectedBy || '?'} · {fmtTime(m.disconnectedAt)}</span>}
-          {m?.dischargedAt && <span>discharged by {m.dischargedBy || '?'} · {fmtTime(m.dischargedAt)}</span>}
+          {m?.loadedAt && <span>connected by {m.loadedBy || '?'} · {fmtTime(m.loadedAt, m.loadedTz)}</span>}
+          {m?.disconnectedAt && <span>disconnected by {m.disconnectedBy || '?'} · {fmtTime(m.disconnectedAt, m.disconnectedTz)}</span>}
+          {m?.dischargedAt && <span>discharged by {m.dischargedBy || '?'} · {fmtTime(m.dischargedAt, m.dischargedTz)}</span>}
         </div>
 
         {!picking && (
@@ -222,7 +219,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
           <div class="history">
             <h3>History</h3>
             {history.map(e => (
-              <div class="small"><span class="muted">{fmtTime(e.t)}</span> <b>{e.by}</b> {e.action}{e.detail ? `: ${e.detail}` : ''}</div>
+              <div class="small"><span class="muted">{fmtTime(e.t, e.tz)}</span> <b>{e.by}</b> {e.action}{e.detail ? `: ${e.detail}` : ''}</div>
             ))}
           </div>
         )}

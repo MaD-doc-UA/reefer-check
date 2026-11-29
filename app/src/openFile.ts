@@ -3,8 +3,9 @@
 import { parseWorkbook } from './parseWorkbook';
 import { applyPlan, closePort, getState, importMarks, isOlderPortPlan, portChangeOf } from './store';
 import { askPortChange } from './portAsk';
+import { clockWarning, fmtWhen } from './model';
 
-const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtTime = (iso: string) => fmtWhen(iso);
 
 /** Opens a plan file; returns the message for the Plan tab ('' = cancelled by the user). */
 export async function openPlanFile(f: File): Promise<string> {
@@ -24,7 +25,8 @@ export async function openPlanFile(f: File): Promise<string> {
   applyPlan(p);
   const st = getState();
   const carried = p.reefers.filter(r => r.carried).length;
-  return `Loaded ${p.reefers.length - carried} reefers from ${p.fileName}` +
+  const clock = clockWarning(p);
+  return (clock ? `${clock}\n\n` : '') + `Loaded ${p.reefers.length - carried} reefers from ${p.fileName}` +
     (p.hasArrival ? ` (+ arrival plan: ${carried} to discharge).` : '.') +
     (closed ? ` ${closed} closed and archived, ${Object.keys(st.marks).length} reefers on board kept (status, tags, notes).`
       : plan ? ` Marks kept: ${Object.keys(st.marks).length}.` : '');

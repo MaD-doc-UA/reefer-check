@@ -27,20 +27,32 @@ function contNo(v: unknown): string {
 
 export class WorkbookError extends Error {}
 
-/** Excel local time text "yyyy-mm-dd hh:mm[:ss]" -> ISO (the phone is in the same time zone as the PC). */
-function excelLocalToIso(v: unknown): string | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(str(v));
+/**
+ * Excel time text "yyyy-mm-dd hh:mm[:ss]" -> ISO. With a zone marker at the end ("Z", "UTC", "GMT", "+08:00", "-0330",
+ * "UTC+8") it is read in that zone (EXPORT TO PHONE from workbook v32 writes UTC). Without one (older files) it is
+ * read as the phone's local time, as before (that assumed the phone was in the same zone as the PC).
+ */
+export function excelTimeToIso(v: unknown): string | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|UTC|GMT)?\s*(?:([+-])(\d{1,2})(?::?(\d{2}))?)?\s*$/i.exec(str(v));
   if (!m) return undefined;
-  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0));
-  return isNaN(d.getTime()) ? undefined : d.toISOString();
+  const [y, mo, d, h, mi, s] = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0)];
+  let t: number;
+  if (m[7] || m[8]) {
+    const off = m[8] ? (m[8] === '-' ? -1 : 1) * (+m[9] * 60 + +(m[10] ?? 0)) : 0;
+    t = Date.UTC(y, mo, d, h, mi, s) - off * 60_000;
+  } else {
+    t = new Date(y, mo, d, h, mi, s).getTime();
+  }
+  return isNaN(t) ? undefined : new Date(t).toISOString();
 }
 
-/** Excel date serial (local time) -> ISO. */
-function excelSerialToIso(serial: number): string | undefined {
+/** Excel date serial -> ISO, read as local time (utc = false) or as UTC. */
+function excelSerialToIso(serial: number, utc = false): string | undefined {
   if (!(serial > 0)) return undefined;
   const p = XLSX.SSF.parse_date_code(serial);
   if (!p) return undefined;
-  return new Date(p.y, p.m - 1, p.d, p.H, p.M, Math.floor(p.S)).toISOString();
+  const a = [p.y, p.m - 1, p.d, p.H, p.M, Math.floor(p.S)] as const;
+  return (utc ? new Date(Date.UTC(...a)) : new Date(...a)).toISOString();
 }
 
 interface Lists {
@@ -129,15 +141,22 @@ export async function parseWorkbook(file: File): Promise<Plan> {
 
   // EXPORT TO PHONE info; the full workbook keeps the CLOSE PORT time in the hidden name PhoneCutoff
   let exportedAt: string | undefined;
+  let exportedZoned = false;
   let cutoff: string | undefined;
   for (const r of rowsOf(wb, 'EXPORT')) {
     const k = str(r[0]).toUpperCase();
-    if (k === 'EXPORTED') exportedAt = excelLocalToIso(r[1]);
-    if (k === 'PHONE CUTOFF') cutoff = excelLocalToIso(r[1]);
+    if (k === 'EXPORTED') {
+      exportedAt = excelTimeToIso(r[1]);
+      exportedZoned = /\d:\d{2}(:\d{2})?(\.\d+)?\s*(Z|UTC|GMT|[+-]\d)/i.test(str(r[1]));
+    }
+    if (k === 'PHONE CUTOFF') cutoff = excelTimeToIso(r[1]);
   }
   if (!cutoff) {
-    const nm = wb.Workbook?.Names?.find(n => n.Name === 'PhoneCutoff');
-    if (nm) cutoff = excelSerialToIso(Number(String(nm.Ref).replace(/^=/, '')));
+    // PhoneCutoffUTC (planned for workbook v32) is in UTC; PhoneCutoff is in the PC's local time
+    const name = (n: string) => wb.Workbook?.Names?.find(x => x.Name === n);
+    const serial = (n: { Ref: string }) => Number(String(n.Ref).replace(/^=/, ''));
+    const u = name('PhoneCutoffUTC'), l = name('PhoneCutoff');
+    cutoff = u ? excelSerialToIso(serial(u), true) : l ? excelSerialToIso(serial(l)) : undefined;
   }
 
   const ports: string[] = [];
@@ -186,6 +205,6 @@ export async function parseWorkbook(file: File): Promise<Plan> {
   const importedAt = nowIso();
   return {
     id: `${file.name}@${importedAt}`, fileName: file.name, importedAt, currentPort, ports, reefers, slots,
-    hasArrival, exportedAt, cutoff,
+    hasArrival, exportedAt, exportedZoned: exportedAt ? exportedZoned : undefined, cutoff,
   };
 }

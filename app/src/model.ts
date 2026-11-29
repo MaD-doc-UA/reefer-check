@@ -43,6 +43,8 @@ export interface Plan {
   hasArrival?: boolean;
   /** EXPORT TO PHONE file: time of the export (ISO) */
   exportedAt?: string;
+  /** exportedAt came with a zone marker (exact); without one it was read in the phone's zone and may be hours off */
+  exportedZoned?: boolean;
   /** last CLOSE PORT in Excel (ISO): phone data older than this belongs to a closed port */
   cutoff?: string;
 }
@@ -74,6 +76,10 @@ export interface Mark {
   updatedBy?: string;
   loadedAt?: string;
   loadedBy?: string;
+  /** UTC offset (minutes) of the phone's zone at loadedAt / disconnectedAt / dischargedAt (older data: none) */
+  loadedTz?: number;
+  disconnectedTz?: number;
+  dischargedTz?: number;
   // filled by the merge when a new plan arrives
   movedFrom?: string;    // planned position before the new plan
   notInPlan?: boolean;   // marked container no longer in the plan
@@ -94,7 +100,8 @@ export type GroupVersions = Partial<Record<MarkGroup, number>>;
 
 /** Fields of each group (notInPlan is not here: every phone works it out from its own plan). */
 export const MARK_GROUPS: Record<MarkGroup, (keyof Mark)[]> = {
-  st: ['loaded', 'status', 'checkedPos', 'loadedAt', 'loadedBy', 'disconnectedAt', 'disconnectedBy', 'dischargedAt', 'dischargedBy', 'movedFrom'],
+  st: ['loaded', 'status', 'checkedPos', 'loadedAt', 'loadedBy', 'disconnectedAt', 'disconnectedBy', 'dischargedAt', 'dischargedBy', 'movedFrom',
+    'loadedTz', 'disconnectedTz', 'dischargedTz'],
   found: ['foundBay', 'foundPos'],
   tags: ['tags'],
   note: ['note'],
@@ -126,7 +133,8 @@ export function fmtElapsed(iso: string | undefined, now = Date.now()): string {
 
 /** One line of the activity log (who did what and when). */
 export interface LogEntry {
-  t: string;        // ISO time
+  t: string;        // ISO time (UTC)
+  tz?: number;      // UTC offset of the phone's zone then, minutes (older lines: none)
   by: string;       // name typed on this phone (not an account)
   action: LogAction;
   cont?: string;
@@ -167,20 +175,84 @@ export function side20(bay: number, plugBay: number): 'fore' | 'aft' | null {
   return bay < plugBay ? 'fore' : 'aft';
 }
 
-/** Local time as "yyyy-mm-dd hh:mm[:ss]" (Excel reads it the same way in every language). */
-export function fmtLocal(iso: string | undefined, seconds = false): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` + (seconds ? `:${p(d.getSeconds())}` : '');
+// ---------------------------------------------------------------- time zones
+// Times are stored as ISO in UTC ("...Z"), so the moment is exact whatever the phone shows later. Next to a time the
+// app keeps the UTC offset of the phone's time zone setting at that moment (minutes, UTC+8 = 480): the crew sets the
+// zone by hand and changes it often, so a time is shown as it was on the clock then, with its zone ("14:05 UTC+8").
+
+/** UTC offset of the phone's time zone setting (minutes east of UTC) at that moment; now by default. */
+export function tzNow(d = new Date()): number {
+  return -d.getTimezoneOffset();
 }
 
-/** Activity log as CSV text (phone and PC sender use the same columns; the Excel macro reads them). */
+/** A stored offset that can be used (older data has none). */
+export function isTz(tz: unknown): tz is number {
+  return typeof tz === 'number' && Number.isFinite(tz) && Math.abs(tz) <= 18 * 60;
+}
+
+/** "UTC+0", "UTC+8", "UTC-3:30" */
+export function fmtTz(tz: number): string {
+  if (!tz) return 'UTC+0';
+  const a = Math.abs(tz);
+  return `UTC${tz < 0 ? '-' : '+'}${Math.floor(a / 60)}${a % 60 ? ':' + pad2(a % 60) : ''}`;
+}
+
+/** Clock of that moment in the given zone (undefined = the phone's zone now): a Date to read with getUTC*. */
+function wallClock(iso: string | undefined, tz?: number): { d: Date; tz: number } | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (isNaN(ms)) return null;
+  const z = isTz(tz) ? tz : tzNow(new Date(ms));
+  return { d: new Date(ms + z * 60_000), tz: z };
+}
+
+/**
+ * Time as "yyyy-mm-dd hh:mm[:ss]" (Excel reads it the same way in every language), in the zone tz
+ * (the offset stored with it; undefined = the phone's zone now, as older data; 0 = UTC).
+ */
+export function fmtLocal(iso: string | undefined, seconds = false, tz?: number): string {
+  const w = wallClock(iso, tz);
+  if (!w) return '';
+  const d = w.d;
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}` +
+    (seconds ? `:${pad2(d.getUTCSeconds())}` : '');
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "30 Nov 14:05 UTC+8": time on screen, in the zone stored with it (undefined = the phone's zone now). */
+export function fmtWhen(iso: string | undefined, tz?: number, seconds = false): string {
+  const w = wallClock(iso, tz);
+  if (!w) return '';
+  const d = w.d;
+  return `${pad2(d.getUTCDate())} ${MONTHS[d.getUTCMonth()]} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}` +
+    (seconds ? `:${pad2(d.getUTCSeconds())}` : '') + ` ${fmtTz(w.tz)}`;
+}
+
+/**
+ * Warning when the phone clock does not fit the plan's export time: earlier than the export (the PC made the file
+ * "in the future"), or more than 3 days after it (a plan is opened soon after EXPORT TO PHONE). Shown once, marks
+ * are not blocked. An export time without a zone marker (older workbooks) was read in the phone's zone, so it may be
+ * up to 14 h off: then only a bigger gap counts. '' = fine or no export time.
+ */
+export function clockWarning(p: Pick<Plan, 'exportedAt' | 'exportedZoned'>, now = Date.now()): string {
+  const ex = p.exportedAt ? Date.parse(p.exportedAt) : NaN;
+  if (isNaN(ex)) return '';
+  const slack = (p.exportedZoned ? 10 : 14 * 60) * 60_000;
+  const why = now < ex - slack ? 'is earlier than' : now > ex + 3 * 86400_000 + slack ? 'is more than 3 days after' : '';
+  if (!why) return '';
+  return `Phone clock looks wrong: ${fmtWhen(new Date(now).toISOString())} ${why} the plan export (${fmtWhen(p.exportedAt)}). ` +
+    'Check the date, time and time zone in the phone settings: marks and the log get the phone time.';
+}
+
+/**
+ * Activity log as CSV text (phone and PC sender use the same columns; the Excel macro reads them by header name).
+ * TIME = clock of the phone at that moment (its zone then), UTC = the same moment in UTC (new column, at the end).
+ */
 export function logCsv(log: LogEntry[]): string {
   const q = (s: string | undefined) => `"${(s ?? '').replace(/"/g, '""')}"`;
-  const lines = ['TIME,BY,ACTION,CONTAINER,POSITION,DETAIL'];
-  for (const e of log) lines.push([q(fmtLocal(e.t, true)), q(e.by), q(e.action), q(e.cont), q(e.pos), q(e.detail)].join(','));
+  const lines = ['TIME,BY,ACTION,CONTAINER,POSITION,DETAIL,UTC'];
+  for (const e of log) lines.push([q(fmtLocal(e.t, true, e.tz)), q(e.by), q(e.action), q(e.cont), q(e.pos), q(e.detail), q(fmtLocal(e.t, true, 0))].join(','));
   return '﻿' + lines.join('\r\n');
 }
 

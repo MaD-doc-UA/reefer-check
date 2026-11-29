@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { statusOf } from '../model';
+import { fmtWhen, statusOf } from '../model';
 import {
   archivedLogCsv, archivedMarksBlob, clearAll, closePort, deleteArchived, dismissMerge, dropCarried, exportBackup, exportLogCsv,
   STORAGE_LIMIT, storagePercent, storagePersisted,
@@ -130,7 +130,7 @@ export function PlanPanel() {
   const carriedPods = [...new Set(carried.map(r => r.pod))].join(', ');
   const portOpen = !!plan && !(closedPort && closedPort.toUpperCase() === plan.currentPort.toUpperCase());
   const portData = Object.keys(marks).length + log.filter(e => e.cont).length;
-  const archDate = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const archDate = (iso: string) => fmtWhen(iso);
   const safe = (s: string) => s.replace(/\W+/g, '_');
 
   if (qr === 'send') return <QrSend withPlan onClose={() => setQr('')} />;
@@ -155,7 +155,7 @@ export function PlanPanel() {
         {plan ? (
           <p>
             <b>{plan.fileName}</b><br />
-            <span class="muted">opened {new Date(plan.importedAt).toLocaleString()} · {plan.reefers.length - carried.length} reefers · current port {plan.currentPort || '-'} · {count('connected')} connected · {count('disconnected')} disconnected · {count('discharged')} discharged</span>
+            <span class="muted">opened {fmtWhen(plan.importedAt)} · {plan.reefers.length - carried.length} reefers · current port {plan.currentPort || '-'} · {count('connected')} connected · {count('disconnected')} disconnected · {count('discharged')} discharged</span>
           </p>
         ) : (
           <p class="muted">No plan yet. In Excel (after IMPORT BAP and manifests) press EXPORT TO PHONE, send the small .xlsx to this phone and open it here (the saved .xlsm works too).</p>
@@ -285,7 +285,7 @@ export function PlanPanel() {
         <p class="muted small">Every mark, tag, note and plan change with time and name (the last ones below; the PC gets all of it with Send log to PC).</p>
         {log.slice(-8).reverse().map(e => (
           <div class="small log-line">
-            <span class="muted">{new Date(e.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>{' '}
+            <span class="muted">{fmtWhen(e.t, e.tz)}</span>{' '}
             <b>{e.by}</b> {e.action} {e.cont ?? ''}{e.detail ? `: ${e.detail}` : ''}
           </div>
         ))}

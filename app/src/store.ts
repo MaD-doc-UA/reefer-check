@@ -1,6 +1,6 @@
 // Local persistence (only on this phone), activity log and merging marks into a new plan.
 import { useEffect, useState } from 'preact/hooks';
-import { emptyMark, hasContent, logCsv, nowIso, plugBayOf, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
+import { emptyMark, hasContent, logCsv, nowIso, plugBayOf, tzNow, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
 import { allGroups, bumpVersions, GROUP_OF, GROUPS, groupTime, mergeMarkSets, type ClearedV } from './merge';
 import type { TransferPayload } from './qrTransfer';
 
@@ -180,8 +180,9 @@ export function setUser(name: string) {
 function addLog(entries: Omit<LogEntry, 't' | 'by'>[]) {
   if (!entries.length) return;
   const t = nowIso();
+  const tz = tzNow();
   const by = state.user || '?';
-  let log = [...state.log, ...entries.map(e => ({ t, by, ...e }))];
+  let log = [...state.log, ...entries.map(e => ({ t, tz, by, ...e }))];
   if (log.length > LOG_MAX) log = log.slice(log.length - LOG_MAX);
   state = { ...state, log };
   save(K_LOG, log);
@@ -223,23 +224,28 @@ function writeMark(cont: string, change: Partial<Mark>) {
 export function setStatus(cont: string, pos: string, status: Status | undefined) {
   const by = state.user || '?';
   const t = nowIso();
+  const tz = tzNow();
   const prev = statusOf(state.marks[cont]);
   if (prev === status) return;
   let change: Partial<Mark>;
   switch (status) {
     case 'connected':
-      change = { status, loaded: true, checkedPos: pos, movedFrom: undefined, loadedAt: t, loadedBy: by };
+      change = { status, loaded: true, checkedPos: pos, movedFrom: undefined, loadedAt: t, loadedBy: by, loadedTz: tz };
       break;
     case 'disconnected':
-      change = { status, loaded: false, disconnectedAt: t, disconnectedBy: by, dischargedAt: undefined, dischargedBy: undefined };
+      change = {
+        status, loaded: false, disconnectedAt: t, disconnectedBy: by, disconnectedTz: tz,
+        dischargedAt: undefined, dischargedBy: undefined, dischargedTz: undefined,
+      };
       break;
     case 'discharged':
-      change = { status, loaded: false, dischargedAt: t, dischargedBy: by };
+      change = { status, loaded: false, dischargedAt: t, dischargedBy: by, dischargedTz: tz };
       break;
     default:
       change = {
-        status: undefined, loaded: false, checkedPos: undefined, movedFrom: undefined, loadedAt: undefined, loadedBy: undefined,
-        disconnectedAt: undefined, disconnectedBy: undefined, dischargedAt: undefined, dischargedBy: undefined,
+        status: undefined, loaded: false, checkedPos: undefined, movedFrom: undefined, loadedAt: undefined, loadedBy: undefined, loadedTz: undefined,
+        disconnectedAt: undefined, disconnectedBy: undefined, disconnectedTz: undefined,
+        dischargedAt: undefined, dischargedBy: undefined, dischargedTz: undefined,
         foundBay: undefined, foundPos: undefined,
       };
   }
@@ -266,6 +272,7 @@ export function markFound(cont: string, plannedPos: string, bay: number, pos?: s
     status: 'connected',
     loadedAt: cur?.loaded ? cur.loadedAt : nowIso(),
     loadedBy: cur?.loaded ? cur.loadedBy : state.user || '?',
+    loadedTz: cur?.loaded ? cur.loadedTz : tzNow(),
     foundBay: samePlace ? undefined : bay,
     foundPos: samePlace ? undefined : pos,
     checkedPos: samePlace ? plannedPos : undefined,

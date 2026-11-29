@@ -7,7 +7,7 @@ import jsQR from 'jsqr';
 import { parseWorkbook } from '../src/parseWorkbook';
 import { DENSITY, encodeFrames, FrameCollector, parseFrame, type Density } from '../src/qrTransfer';
 import { mergeMarkSets, type Cleared, type ClearedV } from '../src/merge';
-import { fmtLocal, logCsv, statusOf, type LogEntry, type Mark, type Marks, type Plan, type Reefer } from '../src/model';
+import { fmtLocal, fmtWhen, logCsv, statusOf, type LogEntry, type Mark, type Marks, type Plan, type Reefer } from '../src/model';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -126,7 +126,7 @@ function mergeIn(incoming: Marks, inLog: LogEntry[] | undefined, from: string, i
   renderMarks();
 }
 
-const fmt = (iso?: string) => fmtLocal(iso);
+const fmt = (iso?: string) => fmtWhen(iso);
 
 function rowsForExport() {
   const byCont = new Map(plan?.reefers.map(r => [r.cont, r]) ?? []);
@@ -135,10 +135,12 @@ function rowsForExport() {
       const r = byCont.get(cont);
       const st = statusOf(m) ?? '';
       const when = st === 'discharged' ? m.dischargedAt : st === 'disconnected' ? m.disconnectedAt : st === 'connected' ? m.loadedAt : m.updatedAt;
+      // zone of the phone at that moment (older marks: none = this PC's zone)
+      const tz = st === 'discharged' ? m.dischargedTz : st === 'disconnected' ? m.disconnectedTz : st === 'connected' ? m.loadedTz : undefined;
       const who = st === 'discharged' ? m.dischargedBy : st === 'disconnected' ? m.disconnectedBy : st === 'connected' ? m.loadedBy : m.updatedBy;
       return {
         cont, pos: r?.pos ?? m.checkedPos ?? '', pol: r?.pol ?? '', pod: r?.pod ?? '',
-        status: st, when: fmt(when), by: who ?? m.updatedBy ?? '',
+        status: st, when: fmtLocal(when, false, tz), whenShow: fmtWhen(when, tz), utc: fmtLocal(when, false, 0), by: who ?? m.updatedBy ?? '',
         found: m.foundPos || (m.foundBay !== undefined ? `bay ${m.foundBay}` : ''),
         tags: m.tags.join('; '), note: m.note,
         flag: m.notInPlan ? 'not in plan' : m.movedFrom ? `moved from ${m.movedFrom}` : '',
@@ -159,7 +161,7 @@ function renderMarks() {
   ($('saveLog') as HTMLButtonElement).disabled = !log.length;
   $('saveLog').textContent = `Save log CSV (${log.length})`;
   $('marksBody').innerHTML = rows.map(r =>
-    `<tr class="st-${r.status}"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td>${esc(r.status)}</td><td>${esc(r.when)}</td><td>${esc(r.by)}</td><td>${esc(r.found)}</td><td>${esc(r.tags)}</td><td>${esc(r.note)}</td><td>${esc(r.flag)}</td></tr>`,
+    `<tr class="st-${r.status}"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td>${esc(r.status)}</td><td>${esc(r.whenShow)}</td><td>${esc(r.by)}</td><td>${esc(r.found)}</td><td>${esc(r.tags)}</td><td>${esc(r.note)}</td><td>${esc(r.flag)}</td></tr>`,
   ).join('');
 }
 
@@ -175,8 +177,9 @@ function download(text: string, name: string) {
 /** Columns read by the Excel macro ImportPhoneMarks (by header name). UPDATED = newest change wins. */
 function saveCsv() {
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED'];
-  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated].map(q).join(','));
+  // TIME = phone clock then (its zone), UTC = the same moment in UTC (new last column, older macros skip it)
+  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC'];
+  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc].map(q).join(','));
   download('﻿' + lines.join('\r\n'), 'reefer-marks');
 }
 

@@ -5,6 +5,7 @@ import jsQR from 'jsqr';
 import { DENSITY, encodeFrames, FrameCollector, parseFrame, type Density, type TransferPayload } from '../qrTransfer';
 import { applyTransfer, getState, isOlderPortPlan, portChangeOf, transferPayload } from '../store';
 import { askPortChange } from '../portAsk';
+import { fmtWhen } from '../model';
 
 /** Keep the screen on while sending / scanning (best effort). */
 function useWakeLock() {
@@ -245,7 +246,7 @@ export function QrReceive({ onClose, onDone }: { onClose: () => void; onDone: (m
       <div class="qr-screen">
         <div class="qr-head"><b>Received</b><button class="icon-btn" onClick={onClose} aria-label="Close">✕</button></div>
         <div class="card">
-          <p>From <b>{result.by || '?'}</b>, {new Date(result.sentAt).toLocaleString('en-GB')}</p>
+          <p>From <b>{result.by || '?'}</b>, {fmtWhen(result.sentAt, undefined, true)}</p>
           <ul class="plain">
             {result.plan
               ? <li>Plan <b>{result.plan.fileName}</b> ({result.plan.reefers.length} reefers){cur?.id === result.plan.id ? ' — same as yours' : ''}</li>
