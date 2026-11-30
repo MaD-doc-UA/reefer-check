@@ -125,11 +125,12 @@ export function App() {
             <button class={filter.mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}>ON BOARD</button>
             <button class={filter.mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>ALL</button>
           </div>
-          {(filter.mode === 'pol' || filter.mode === 'pod') && (
-            <select value={filter.port} onChange={e => setFilter({ ...uiFilter, port: (e.target as HTMLSelectElement).value })} aria-label="Port">
-              {plan.ports.map(p => <option value={p}>{p}</option>)}
-            </select>
-          )}
+          {/* always rendered (hidden in ON BOARD / ALL) so the buttons keep the same width when switching modes */}
+          <select value={filter.port} onChange={e => setFilter({ ...uiFilter, port: (e.target as HTMLSelectElement).value })} aria-label="Port"
+            style={filter.mode === 'pol' || filter.mode === 'pod' ? undefined : { visibility: 'hidden' }}
+            tabIndex={filter.mode === 'pol' || filter.mode === 'pod' ? 0 : -1}>
+            {plan.ports.map(p => <option value={p}>{p}</option>)}
+          </select>
         </div>
       )}
 

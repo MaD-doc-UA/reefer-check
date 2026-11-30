@@ -234,8 +234,9 @@ input[type="search"] { width: 100%; font-size: 1.1rem; padding: 12px; margin-bot
   display: flex; gap: 8px; align-items: center;
   padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
-.modebar .seg { flex: 1; margin: 0; }
-.modebar select { min-width: 84px; font-weight: 700; }
+.modebar .seg { flex: 1; margin: 0; min-width: 0; }
+.modebar .seg button { flex: 1 1 0; min-width: 0; padding: 10px 2px; font-size: 0.68rem; white-space: nowrap; }
+.modebar select { min-width: 72px; width: 72px; font-weight: 700; }
 .mode-pol .seg button.on { background: var(--ok); }
 .mode-pod .seg button.on { background: var(--disc); color: #1b1300; }
 
