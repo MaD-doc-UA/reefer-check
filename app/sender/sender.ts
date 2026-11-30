@@ -150,18 +150,34 @@ function rowsForExport() {
     .sort((a, b) => a.pos.localeCompare(b.pos) || a.cont.localeCompare(b.cont));
 }
 
+/** Marks cleared on a phone (no status, note or tags left): a row with FLAG "cleared" and UPDATED = clear time,
+ *  so IMPORT PHONE LOG (v32) empties the old PHONE MARKS row. Older macros only see a row without status. */
+function clearedRows() {
+  const byCont = new Map(plan?.reefers.map(r => [r.cont, r]) ?? []);
+  return Object.entries(cleared)
+    .filter(([cont]) => !marks[cont])
+    .map(([cont, t]) => {
+      const r = byCont.get(cont);
+      return { cont, pos: r?.pos ?? '', pol: r?.pol ?? '', pod: r?.pod ?? '', updated: t, utc: fmtLocal(t, false, 0), whenShow: fmtWhen(t) };
+    })
+    .sort((a, b) => a.pos.localeCompare(b.pos) || a.cont.localeCompare(b.cont));
+}
+
 function renderMarks() {
   const rows = rowsForExport();
+  const clr = clearedRows();
   const count = (s: string) => rows.filter(r => r.status === s).length;
   $('srcList').innerHTML = sources.map(s => `<li>${esc(s)}</li>`).join('');
   $('backSum').innerHTML = rows.length
-    ? `<b>${rows.length}</b> containers · connected ${count('connected')} · disconnected ${count('disconnected')} · discharged ${count('discharged')} · with notes/tags ${rows.filter(r => r.note || r.tags || r.found).length}`
-    : 'Nothing received yet.';
-  ($('saveCsv') as HTMLButtonElement).disabled = !rows.length;
+    ? `<b>${rows.length}</b> containers · connected ${count('connected')} · disconnected ${count('disconnected')} · discharged ${count('discharged')} · with notes/tags ${rows.filter(r => r.note || r.tags || r.found).length}${clr.length ? ` · cleared ${clr.length}` : ''}`
+    : clr.length ? `<b>0</b> containers · cleared ${clr.length}` : 'Nothing received yet.';
+  ($('saveCsv') as HTMLButtonElement).disabled = !rows.length && !clr.length;
   ($('saveLog') as HTMLButtonElement).disabled = !log.length;
   $('saveLog').textContent = `Save log CSV (${log.length})`;
   $('marksBody').innerHTML = rows.map(r =>
     `<tr class="st-${r.status}"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td>${esc(r.status)}</td><td>${esc(r.whenShow)}</td><td>${esc(r.by)}</td><td>${esc(r.found)}</td><td>${esc(r.tags)}</td><td>${esc(r.note)}</td><td>${esc(r.flag)}</td></tr>`,
+  ).join('') + clr.map(r =>
+    `<tr class="st-cleared"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td></td><td>${esc(r.whenShow)}</td><td></td><td></td><td></td><td></td><td>cleared</td></tr>`,
   ).join('');
 }
 
@@ -180,6 +196,7 @@ function saveCsv() {
   // TIME = phone clock then (its zone), UTC = the same moment in UTC (new last column, older macros skip it)
   const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC'];
   for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc].map(q).join(','));
+  for (const r of clearedRows()) lines.push([r.cont, r.pos, r.pol, r.pod, '', '', '', '', '', '', 'cleared', r.updated, r.utc].map(q).join(','));
   download('﻿' + lines.join('\r\n'), 'reefer-marks');
 }
 
