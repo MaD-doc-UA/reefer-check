@@ -100,12 +100,13 @@ export function App() {
 
   return (
     <div class="app">
+      <div class="head">
       <header class="top">
         <div class="title">
           <b>Reefer Check</b>
           {plan && (
-            <span class="muted small">
-              {done}/{shown.length} {doneLabel(filter)}{filter.mode === 'pod' ? ` · ${disc} disconnected` : ''}
+            <span class="muted small count">
+              {done}/{shown.length} {doneLabel(filter)}{filter.mode === 'pod' ? ` · ${disc} disc.` : ''}
             </span>
           )}
         </div>
@@ -133,6 +134,7 @@ export function App() {
           </select>
         </div>
       )}
+      </div>
 
       {storageError ? (
         <div class="storage-banner" role="alert">
