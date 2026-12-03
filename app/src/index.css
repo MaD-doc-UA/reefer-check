@@ -382,3 +382,19 @@ input.text { border: 1px solid var(--line); border-radius: 8px; background: var(
 .ov-ports tr:first-child th { background: var(--slot-empty); }
 .ov-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
 .ov-free { background: var(--ov-slot); box-shadow: inset 0 0 0 1px var(--ov-line); }
+
+/* EDI update: dialog and PRELIM view */
+.edi-dialog h2 { margin: 0; font-size: 1.2rem; }
+.edi-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.edi-actions .small-btn { flex: 1 1 0; padding: 10px 6px; }
+.prelim-screen { position: fixed; inset: 0; z-index: 25; overflow-y: auto; background: var(--bg); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.prelim-banner {
+  position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--disc); color: #1b1300;
+}
+.pad-x { padding: 0 16px; }
+.pv-new { box-shadow: inset 0 0 0 3px var(--accent); }
+.pv-moved { box-shadow: inset 0 0 0 3px #b05cff; }
+.pv-sample { display: inline-block; padding: 0 6px; border-radius: 3px; }
+.prelim-sel { position: sticky; bottom: 8px; margin: 8px 16px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+.prelim-sel .small-btn { margin-top: 6px; }

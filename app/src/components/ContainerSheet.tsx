@@ -123,6 +123,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
           <div><span>Vent / Hum</span><b>{fmtNum(r.vent) || '0'} / {fmtNum(r.hum) || '0'}</b></div>
           {((r.o2 ?? 0) > 0 || (r.co2 ?? 0) > 0) && <div><span>O2 / CO2</span><b>{fmtNum(r.o2)} / {fmtNum(r.co2)} %</b></div>}
           <div><span>Type</span><b><i class={`dot c-${cat}`} />{CATEGORY_LABEL[cat]}{r.special && cat !== 'ct' && cat !== 'ca' ? ` (${r.special})` : ''}</b></div>
+          {r.noManifest && <div><span>Manifest</span><b class="bad">not in the workbook: set point from the EDI</b></div>}
           {r.attention !== null && <div><span>Attention</span><b>{r.attention || 'listed'}</b></div>}
           {r.posNote && <div><span>Position note</span><b>{r.posNote}</b></div>}
           {r.restow && <div><span>Restow</span><b class="bad">{r.restow}</b></div>}

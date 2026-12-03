@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { emptyMark, hasContent, logCsv, nowIso, plugBayOf, tzNow, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
 import { allGroups, bumpVersions, GROUP_OF, GROUPS, groupTime, mergeMarkSets, type ClearedV } from './merge';
 import type { TransferPayload } from './qrTransfer';
+import { ediSummary, type EdiUpdate } from './ediUpdate';
 
 const K_PLAN = 'reefer.plan.v1';
 const K_MARKS = 'reefer.marks.v1';
@@ -14,6 +15,7 @@ const K_PORT = 'reefer.port.v1';       // time this phone closed the last port (
 const K_ARCHIVE = 'reefer.archive.v1'; // closed ports: marks + log
 const ARCHIVE_MAX = 3;
 const K_CLEARED_V = 'reefer.clearedV.v1'; // version counters of the cleared marks (container -> group counters)
+const K_PREV = 'reefer.prevplan.v1'; // the plan before the last EDI update (Undo last EDI)
 const K_CLEARED = 'reefer.cleared.v1'; // containers whose marks were cleared (container -> time), so an older copy from a colleague does not bring them back
 
 export interface Settings {
@@ -68,7 +70,15 @@ interface State {
   storageUsed: number;
   /** last failed save (shown as a red banner until dismissed) */
   storageError: string;
+  /** EDI opened and waiting for the user's choice (not saved) */
+  edi: EdiUpdate | null;
+  /** the waiting EDI is shown read-only (PRELIM) */
+  prelim: boolean;
+  /** the plan before the last EDI update, for Undo last EDI (one step) */
+  prevPlan: PrevPlan | null;
 }
+
+export interface PrevPlan { plan: Plan; summary: string; at: string }
 
 /** Characters stored per key (localStorage is limited to about 5 million per site on phones). */
 const sizes: Record<string, number> = {};
@@ -124,6 +134,9 @@ let state: State = {
   clearedV: load<ClearedV>(K_CLEARED_V, {}),
   storageUsed: 0,
   storageError: '',
+  edi: null,
+  prelim: false,
+  prevPlan: load<PrevPlan | null>(K_PREV, null),
 };
 state.storageUsed = usedChars();
 
@@ -333,7 +346,7 @@ export function dropCarried() {
 }
 
 /** Apply a new plan and carry the marks over by container number. */
-export function applyPlan(plan0: Plan): MergeReport {
+export function applyPlan(plan0: Plan, logDetail?: string): MergeReport {
   const old = state.plan;
   // files with the arrival plan (DISCHARGE) bring their own discharge list; older files: carry from the previous plan
   const plan = plan0.hasArrival ? plan0 : withCarried(plan0, old, state.marks);
@@ -386,13 +399,62 @@ export function applyPlan(plan0: Plan): MergeReport {
     }
     marks[cont] = m;
   }
-  state = { ...state, plan, marks, lastMerge: old ? report : null };
+  state = { ...state, plan, marks, lastMerge: old ? report : null, prevPlan: null };
+  drop(K_PREV);
   save(K_PLAN, plan);
   save(K_MARKS, marks);
   save(K_MERGE, state.lastMerge);
-  addLog([{ action: 'plan', detail: `${plan.fileName}: ${plan.reefers.length - (report.carried ?? 0)} reefers` + (report.carried ? `, ${report.carried} to discharge ${plan.hasArrival ? 'from the arrival plan' : 'kept from previous plan'}` : '') + (old ? `, ${report.moved.length} moved, ${report.notInPlan.length} not in plan` : '') }]);
+  addLog([{ action: 'plan', detail: logDetail ?? `${plan.fileName}: ${plan.reefers.length - (report.carried ?? 0)} reefers` + (report.carried ? `, ${report.carried} to discharge ${plan.hasArrival ? 'from the arrival plan' : 'kept from previous plan'}` : '') + (old ? `, ${report.moved.length} moved, ${report.notInPlan.length} not in plan` : '') }]);
   emit();
   return report;
+}
+
+/** An EDI was opened: show its summary (nothing is saved yet). */
+export function setEdiPending(u: EdiUpdate) {
+  state = { ...state, edi: u, prelim: false };
+  emit();
+}
+
+export function cancelEdi() {
+  state = { ...state, edi: null, prelim: false };
+  emit();
+}
+
+/** Read-only view of the EDI plan (PRELIM): nothing is saved, marks are not touched. */
+export function showPrelim(on: boolean) {
+  if (!state.edi) return;
+  state = { ...state, prelim: on };
+  emit();
+}
+
+/** The phone's plan becomes the EDI plan; marks are carried over by container number. */
+export function applyEdiUpdate(): string {
+  const u = state.edi;
+  if (!u) return '';
+  if (u.viewOnly) return '';
+  const before = state.plan;
+  state = { ...state, edi: null, prelim: false };
+  applyPlan(u.plan, ediSummary(u));
+  if (before) {
+    // kept for Undo last EDI; if the phone has no room, there is simply no undo (no red banner)
+    const prev: PrevPlan = { plan: before, summary: ediSummary(u), at: nowIso() };
+    try {
+      const json = JSON.stringify(prev);
+      localStorage.setItem(K_PREV, json);
+      sizes[K_PREV] = json.length + K_PREV.length;
+      state = { ...state, prevPlan: prev, storageUsed: usedChars() };
+      emit();
+    } catch { /* no undo */ }
+  }
+  return `${ediSummary(u)}. Marks kept: ${Object.keys(state.marks).length}.`;
+}
+
+/** Back to the plan before the last EDI update; marks are carried over by container number again. */
+export function undoLastEdi(): string {
+  const p = state.prevPlan;
+  if (!p) return '';
+  applyPlan(p.plan, `undo EDI update (${p.summary})`);
+  return `Back to the plan before the EDI update. Marks kept: ${Object.keys(state.marks).length}.`;
 }
 
 export function dismissMerge() {
@@ -417,8 +479,8 @@ export function forgetNotInPlan(cont: string) {
 
 /** Reset this phone: deletes plan, marks, log and closed-port archive (the name and settings stay). */
 export function clearAll() {
-  [K_PLAN, K_MARKS, K_MERGE, K_LOG, K_PORT, K_ARCHIVE, K_CLEARED, K_CLEARED_V].forEach(drop);
-  state = { ...state, plan: null, marks: {}, cleared: {}, clearedV: {}, lastMerge: null, log: [], since: null, closedPort: '', archive: [], storageError: '', storageUsed: usedChars() };
+  [K_PLAN, K_MARKS, K_MERGE, K_LOG, K_PORT, K_ARCHIVE, K_CLEARED, K_CLEARED_V, K_PREV].forEach(drop);
+  state = { ...state, prevPlan: null, plan: null, marks: {}, cleared: {}, clearedV: {}, lastMerge: null, log: [], since: null, closedPort: '', archive: [], storageError: '', storageUsed: usedChars() };
   emit();
 }
 
@@ -592,7 +654,8 @@ export function closePort(next?: Plan): ArchivedPort | null {
       ? { ...m, tags: [...m.tags], movedFrom: undefined, notInPlan: undefined, updatedAt: t, at: allGroups(t), v: bumpVersions(m.v, GROUPS) }
       : { ...emptyMark(), tags: [...m.tags], note: m.note, updatedAt: t, updatedBy: m.updatedBy, at: allGroups(t), v: bumpVersions(m.v, GROUPS) };
   }
-  state = { ...state, marks, cleared: {}, clearedV: {}, log: [], since: t, closedPort: entry.port, archive, lastMerge: null };
+  state = { ...state, marks, cleared: {}, clearedV: {}, log: [], since: t, closedPort: entry.port, archive, lastMerge: null, prevPlan: null };
+  drop(K_PREV);
   save(K_MARKS, marks);
   save(K_CLEARED, {});
   save(K_CLEARED_V, {});

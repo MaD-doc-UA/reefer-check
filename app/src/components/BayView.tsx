@@ -11,6 +11,9 @@ interface Props {
   onOpen: (r: Reefer) => void;
   onBay: (bay: number) => void;
   now: number;
+  /** PRELIM view of an EDI: what is new / moved against the open plan; taps only show the box */
+  hl?: Record<string, 'new' | 'moved'>;
+  readOnly?: boolean;
 }
 
 /** Quick mark: the next step for the mode (undo only through the card). */
@@ -25,7 +28,7 @@ function nextStatus(cur: Status | undefined, mode: Filter['mode']): Status | und
   return null;
 }
 
-export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now }: Props) {
+export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now, hl, readOnly }: Props) {
   const { marks, settings } = useStore();
   const { cells, inBay } = bayCells(plan, bay, filter);
   const key = cellKey;
@@ -38,7 +41,7 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now }: Pr
   const tiersWith = (tiers: number[]) => tiers.filter(t => usedRows.some(row => cells.get(key(row, t))?.slot));
 
   const tap = (r: Reefer) => {
-    if (quickMark) {
+    if (quickMark && !readOnly) {
       const next = nextStatus(statusOf(marks[r.cont]), filter.mode);
       if (next !== null) { setStatus(r.cont, r.pos, next); return; }
     }
@@ -57,6 +60,7 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now }: Pr
       st === 'connected' ? 'loaded' : '', st === 'disconnected' ? 'disc' : '', st === 'discharged' ? 'gone' : '',
       isOverdue(m, settings.remindHours, now) ? 'overdue' : '',
       restowHere(r, filter) ? 'restow' : '', r.tempDiff ? 'tdiff' : '',
+      hl?.[r.cont] ? `pv-${hl[r.cont]}` : '',
       m && (m.tags.length || m.note || m.foundBay !== undefined || m.movedFrom) ? 'issue' : '',
     ].join(' ');
     return (

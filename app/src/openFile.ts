@@ -1,7 +1,9 @@
-// Opening a file in the app: a plan (.xlsx / .xlsm) or a marks file (.json), picked in the app or shared to it
+// Opening a file in the app: a plan (.xlsx / .xlsm), an EDI bay plan update (.edi / .zip) or a marks file (.json), picked in the app or shared to it
 // from another app (Android: Share > Reefer Check, see share_target in the manifest and sw.js).
 import { parseWorkbook } from './parseWorkbook';
-import { applyPlan, closePort, getState, importMarks, isOlderPortPlan, portChangeOf } from './store';
+import { applyPlan, closePort, getState, importMarks, isOlderPortPlan, portChangeOf, setEdiPending } from './store';
+import { isEdiFile, readEdiFile } from './parseEdi';
+import { prepareEdiUpdate } from './ediUpdate';
 import { askPortChange } from './portAsk';
 import { clockWarning, fmtWhen } from './model';
 
@@ -9,6 +11,7 @@ const fmtTime = (iso: string) => fmtWhen(iso);
 
 /** Opens a plan file; returns the message for the Plan tab ('' = cancelled by the user). */
 export async function openPlanFile(f: File): Promise<string> {
+  if (await isEdiFile(f)) return openEdiFile(f);
   const p = await parseWorkbook(f);
   const { closedPort, plan } = getState();
   if (isOlderPortPlan(p) && !confirm(`This file is for ${p.currentPort} and was made before you closed ${closedPort} on this phone. Open it anyway?`)) return '';
@@ -32,6 +35,16 @@ export async function openPlanFile(f: File): Promise<string> {
       : plan ? ` Marks kept: ${Object.keys(st.marks).length}.` : '');
 }
 
+/**
+ * EDI bay plan (BAPLIE, .edi or a .zip with it) on top of the open workbook plan: checked and compared here,
+ * then the EDI dialog asks: cancel / view only (PRELIM) / apply. Throws EdiError with the reason when it does not fit.
+ */
+export async function openEdiFile(f: File): Promise<string> {
+  const u = prepareEdiUpdate(getState().plan, await readEdiFile(f));
+  setEdiPending(u);
+  return '';
+}
+
 /** Merges a marks file; returns the message for the Plan tab. */
 export async function mergeMarksFile(f: File): Promise<string> {
   const r = importMarks(await f.text());
@@ -48,7 +61,8 @@ export async function mergeMarksFile(f: File): Promise<string> {
 /** Plan or marks file, told apart by the content (shared files may come without a usable name or type). */
 export async function openAnyFile(f: File): Promise<string> {
   const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
-  const zip = head[0] === 0x50 && head[1] === 0x4b; // "PK": .xlsx / .xlsm
+  const zip = head[0] === 0x50 && head[1] === 0x4b; // "PK": .xlsx / .xlsm, or a zipped EDI
+  if (await isEdiFile(f)) return openEdiFile(f);
   return zip ? openPlanFile(f) : mergeMarksFile(f);
 }
 

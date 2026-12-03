@@ -3,11 +3,12 @@ import { fmtWhen, statusOf } from '../model';
 import {
   archivedLogCsv, archivedMarksBlob, clearAll, closePort, deleteArchived, dismissMerge, dropCarried, exportBackup, exportLogCsv,
   STORAGE_LIMIT, storagePercent, storagePersisted,
-  exportMarks, setArchivePcDone, setRemindHours, setUser, useStore,
+  exportMarks, setArchivePcDone, setRemindHours, setUser, undoLastEdi, useStore,
 } from '../store';
 import { mergeMarksFile, openAnyFile, openPlanFile, takeSharedFiles } from '../openFile';
 import { saveFile, sendFile, type SendResult } from '../share';
 import { fmtPos } from '../view';
+import { sourcesLine } from '../ediUpdate';
 import { QrReceive, QrSend } from './QrTransfer';
 import { iosBrowser, isIOS, isStandalone } from '../platform';
 import { NAME_INPUT } from '../nameInput';
@@ -59,7 +60,7 @@ function HoldButton({ ms, label, onDone }: { ms: number; label: string; onDone: 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
 export function PlanPanel() {
-  const { plan, marks, lastMerge, user, log, settings, archive, closedPort, storageUsed } = useStore();
+  const { plan, marks, lastMerge, user, log, settings, archive, closedPort, storageUsed, prevPlan } = useStore();
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const ios = isIOS();
   const standalone = isStandalone();
@@ -155,15 +156,21 @@ export function PlanPanel() {
         {plan ? (
           <p>
             <b>{plan.fileName}</b><br />
+            {plan.sources?.some(s => s.kind === 'edi') && <><span class="muted">sources: {sourcesLine(plan)}</span><br /></>}
             <span class="muted">opened {fmtWhen(plan.importedAt)} · {plan.reefers.length - carried.length} reefers · current port {plan.currentPort || '-'} · {count('connected')} connected · {count('disconnected')} disconnected · {count('discharged')} discharged</span>
           </p>
         ) : (
           <p class="muted">No plan yet. In Excel (after IMPORT BAP and manifests) press EXPORT TO PHONE, send the small .xlsx to this phone and open it here (the saved .xlsm works too).</p>
         )}
         <label class={`big-btn file ${busy ? 'busy' : ''}`}>
-          {busy ? 'Reading…' : plan ? 'Open new plan (marks are kept)' : 'Open plan (.xlsx / .xlsm)'}
-          <input type="file" accept=".xlsm,.xlsx,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={openPlan} disabled={busy} hidden />
+          {busy ? 'Reading…' : plan ? 'Open new plan or EDI (marks are kept)' : 'Open plan (.xlsx / .xlsm)'}
+          <input type="file" accept=".xlsm,.xlsx,.edi,.zip,application/zip,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={openPlan} disabled={busy} hidden />
         </label>
+        {prevPlan && (
+          <button class="small-btn" onClick={() => {
+            if (confirm(`Undo the last EDI update?\n${prevPlan.summary}\n\nThe plan goes back to how it was before it. Marks are kept.`)) setMsg(undoLastEdi());
+          }}>Undo last EDI</button>
+        )}
         {msg && <p class="msg">{msg}</p>}
       </div>
 

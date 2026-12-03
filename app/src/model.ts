@@ -29,6 +29,20 @@ export interface Reefer {
   arrPos?: string;
   /** POL in the arrival plan when the final plan gives it the current port as POL (restow re-planned by the planner) */
   arrPol?: string;
+  /** came with an EDI update and is not in the workbook: no manifest data, temp = EDI set point */
+  noManifest?: boolean;
+  /** DG lines from the EDI (kept for the DG check planned later) */
+  dg?: { cls: string; un: string; flash?: number; pg?: string; ems?: string }[];
+}
+
+/** Where the plan on the phone came from: the workbook, then EDI updates on top of it. */
+export interface PlanSource {
+  kind: 'xlsm' | 'edi';
+  name: string;
+  at: string;      // when it was opened on this phone (ISO)
+  /** xlsm: export time (ISO); edi: message date as written in the file (terminal local time) */
+  date?: string;
+  port?: string;   // edi: LOC+5 code
 }
 
 export interface Plan {
@@ -47,6 +61,10 @@ export interface Plan {
   exportedZoned?: boolean;
   /** last CLOSE PORT in Excel (ISO): phone data older than this belongs to a closed port */
   cutoff?: string;
+  /** EDI 5-letter port codes -> workbook port names (PortGroups CODE / PORT) */
+  portMap?: Record<string, string>;
+  /** workbook, then EDI updates applied on this phone */
+  sources?: PlanSource[];
 }
 
 export type Tag = 'problem' | 'out of range' | 'alarm' | 'no power' | 'damaged';

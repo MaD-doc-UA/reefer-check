@@ -6,6 +6,9 @@
 *.bap
 *.pdf
 *.csv
+*.edi
+*.EDI
+*.zip
 testdata/
 app/localtest/
 

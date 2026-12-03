@@ -170,6 +170,18 @@ export async function parseWorkbook(file: File): Promise<Plan> {
     }
   }
 
+  // 5-letter port codes of the EDI (CODE) -> the workbook's own port names (PORT), from the PortGroups table
+  const portMap: Record<string, string> = {};
+  const cHead = pg.findIndex(r => r.some(v => str(v).toUpperCase() === 'CODE') && r.some(v => str(v).toUpperCase() === 'PORT'));
+  if (cHead >= 0) {
+    const ci = pg[cHead].findIndex(v => str(v).toUpperCase() === 'CODE');
+    const pi = pg[cHead].findIndex(v => str(v).toUpperCase() === 'PORT');
+    for (const r of pg.slice(cHead + 1)) {
+      const code = str(r[ci]).toUpperCase(), port = str(r[pi]);
+      if (/^[A-Z0-9]{5}$/.test(code) && port) portMap[code] = port;
+    }
+  }
+
   const final = planReefers(rowsOf(wb, 'LOADING'), 'LOADING', lists);
   const arrival = wb.Sheets['DISCHARGE'] ? planReefers(rowsOf(wb, 'DISCHARGE'), 'DISCHARGE', lists) : [];
   const hasArrival = arrival.length > 0;
@@ -206,5 +218,7 @@ export async function parseWorkbook(file: File): Promise<Plan> {
   return {
     id: `${file.name}@${importedAt}`, fileName: file.name, importedAt, currentPort, ports, reefers, slots,
     hasArrival, exportedAt, exportedZoned: exportedAt ? exportedZoned : undefined, cutoff,
+    portMap: Object.keys(portMap).length ? portMap : undefined,
+    sources: [{ kind: 'xlsm', name: file.name, at: importedAt, date: exportedAt }],
   };
 }

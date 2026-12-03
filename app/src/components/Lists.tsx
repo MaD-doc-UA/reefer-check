@@ -3,7 +3,7 @@ import { BAY_GROUPS, bayGroupLabel, fmtElapsed, isOverdue, statusOf, type Plan, 
 import { forgetNotInPlan, useStore } from '../store';
 import { categoryOf, fmtPos, fmtTemp, isDone, passes, restowHere, placed, type Filter } from '../view';
 
-export function BayList({ plan, filter, onBay, now }: { plan: Plan; filter: Filter; onBay: (b: number) => void; now: number }) {
+export function BayList({ plan, filter, onBay, now, hl }: { plan: Plan; filter: Filter; onBay: (b: number) => void; now: number; hl?: Record<string, 'new' | 'moved'> }) {
   const { marks, settings } = useStore();
   return (
     <div class="bay-list">
@@ -12,7 +12,7 @@ export function BayList({ plan, filter, onBay, now }: { plan: Plan; filter: Filt
         const done = rs.filter(r => isDone(marks[r.cont], filter)).length;
         const disc = rs.filter(r => statusOf(marks[r.cont]) === 'disconnected').length;
         const overdue = rs.filter(r => isOverdue(marks[r.cont], settings.remindHours, now)).length;
-        const issues = rs.filter(r => { const m = marks[r.cont]; return m && (m.tags.length || m.note || m.foundBay !== undefined || m.movedFrom); }).length;
+        const issues = hl ? rs.filter(r => hl[r.cont]).length : rs.filter(r => { const m = marks[r.cont]; return m && (m.tags.length || m.note || m.foundBay !== undefined || m.movedFrom); }).length;
         const pct = rs.length ? Math.round((done / rs.length) * 100) : 0;
         return (
           <button class={`bay-tile ${rs.length === 0 ? 'none' : done === rs.length ? 'complete' : ''} ${overdue ? 'has-overdue' : ''}`} onClick={() => onBay(b)}>

@@ -7,6 +7,7 @@ import { BayList, Issues, Search } from './components/Lists';
 import { Overview } from './components/Overview';
 import { ContainerSheet } from './components/ContainerSheet';
 import { PlanPanel } from './components/PlanPanel';
+import { EdiDialog, PrelimView } from './components/EdiDialog';
 import { isIOS, isStandalone } from './platform';
 import { NAME_INPUT } from './nameInput';
 
@@ -52,7 +53,8 @@ function notify(text: string) {
 }
 
 export function App() {
-  const { plan, marks, user, settings, storageError, storageUsed } = useStore();
+  const { plan, marks, user, settings, storageError, storageUsed, edi, prelim } = useStore();
+  const [ediResult, setEdiResult] = useState('');
   // ?shared = a file was shared to the app (Android Share > Reefer Check): the Plan tab opens it
   const [tab, setTab] = useState<Tab>(plan && !location.search.includes('shared') ? 'bays' : 'plan');
   const [bay, setBay] = useState<number>(-1);
@@ -186,6 +188,17 @@ export function App() {
       </nav>
 
       {!user && <NameGate />}
+      {edi && !prelim && <EdiDialog u={edi} onApplied={setEdiResult} />}
+      {edi && prelim && <PrelimView u={edi} now={now} />}
+      {ediResult && (
+        <div class="sheet-backdrop center-modal">
+          <div class="sheet name-gate">
+            <h2>Plan updated</h2>
+            <p class="small">{ediResult}</p>
+            <button class="big-btn" onClick={() => setEdiResult('')}>OK</button>
+          </div>
+        </div>
+      )}
       {open && <ContainerSheet reefer={open} contextBay={bay >= 0 ? bay : null} mode={filter.mode} restow={restowHere(open, filter)} onClose={() => setOpen(null)} />}
     </div>
   );
