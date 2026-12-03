@@ -6,6 +6,7 @@ import type { EdiUpdate } from '../ediUpdate';
 import { fmtPos, fmtTemp, type Filter } from '../view';
 import { BayList } from './Lists';
 import { BayView } from './BayView';
+import { Overview } from './Overview';
 
 export function EdiDialog({ u, onApplied }: { u: EdiUpdate; onApplied: (msg: string) => void }) {
   const e = u.edi;
@@ -61,6 +62,7 @@ export function EdiDialog({ u, onApplied }: { u: EdiUpdate; onApplied: (msg: str
 export function PrelimView({ u, now }: { u: EdiUpdate; now: number }) {
   const [bay, setBay] = useState(-1);
   const [sel, setSel] = useState<Reefer | null>(null);
+  const [overview, setOverview] = useState(false);
   const hl: Record<string, 'new' | 'moved'> = {};
   for (const a of u.added) hl[a.cont] = 'new';
   for (const m of u.moved) hl[m.cont] = 'moved';
@@ -79,7 +81,15 @@ export function PrelimView({ u, now }: { u: EdiUpdate; now: number }) {
         nothing here is saved and nothing can be marked.
       </p>
       {bay < 0
-        ? <BayList plan={u.plan} filter={filter} onBay={setBay} now={now} hl={hl} />
+        ? <>
+            <div class="seg layout-seg prelim-layout">
+              <button class={overview ? '' : 'on'} onClick={() => setOverview(false)}>Tiles</button>
+              <button class={overview ? 'on' : ''} onClick={() => setOverview(true)}>Overview</button>
+            </div>
+            {overview
+              ? <div class="pad-x"><Overview plan={u.plan} filter={filter} onBay={setBay} hl={hl} /></div>
+              : <BayList plan={u.plan} filter={filter} onBay={setBay} now={now} hl={hl} />}
+          </>
         : <BayView plan={u.plan} bay={bay} filter={filter} quickMark={false} onOpen={setSel} onBay={b => { setBay(b); setSel(null); }} now={now} hl={hl} readOnly />}
       {sel && (
         <div class="card prelim-sel">

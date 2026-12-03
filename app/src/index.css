@@ -393,8 +393,11 @@ input.text { border: 1px solid var(--line); border-radius: 8px; background: var(
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--disc); color: #1b1300;
 }
 .pad-x { padding: 0 16px; }
+.prelim-layout { margin: 0 16px 10px; }
 .pv-new { box-shadow: inset 0 0 0 3px var(--accent); }
 .pv-moved { box-shadow: inset 0 0 0 3px #b05cff; }
+.ov-cell i.pv-new { box-shadow: inset 0 0 0 2px var(--accent); }
+.ov-cell i.pv-moved { box-shadow: inset 0 0 0 2px #b05cff; }
 .pv-sample { display: inline-block; padding: 0 6px; border-radius: 3px; }
 .prelim-sel { position: sticky; bottom: 8px; margin: 8px 16px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
 .prelim-sel .small-btn { margin-top: 6px; }

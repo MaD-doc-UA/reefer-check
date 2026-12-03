@@ -6,7 +6,7 @@ import { bayCells, cellKey, type CellData } from '../bayCells';
 
 const LEGEND: Category[] = ['normal', 'attention', 'note', 'pharma', 'ct', 'ca', 'superfreezer'];
 
-export function Overview({ plan, filter, onBay }: { plan: Plan; filter: Filter; onBay: (b: number) => void }) {
+export function Overview({ plan, filter, onBay, hl }: { plan: Plan; filter: Filter; onBay: (b: number) => void; hl?: Record<string, 'new' | 'moved'> }) {
   const { marks } = useStore();
 
   // tiers that have plugs anywhere on the ship: every panel uses the same grid, as on the sheet
@@ -18,7 +18,7 @@ export function Overview({ plan, filter, onBay }: { plan: Plan; filter: Filter; 
   const ports = plan.ports.filter(p => shown.some(r => r.pol === p || r.pod === p));
 
   const box = (r: Reefer, half?: 'F' | 'A') =>
-    <i class={`c-${categoryOf(r)}${half ? ' ov-half' : ''}`} title={`${r.cont} ${r.pol}-${r.pod}`} />;
+    <i class={`c-${categoryOf(r)}${half ? ' ov-half' : ''}${hl?.[r.cont] ? ` pv-${hl[r.cont]}` : ''}`} title={`${r.cont} ${r.pol}-${r.pod}`} />;
 
   const cellContent = (c: CellData) => {
     if (c.c40) return box(c.c40);
