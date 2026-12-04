@@ -1,5 +1,5 @@
-import { DECK_TIERS, HOLD_TIERS, ROWS_ORDER, bayGroupLabel, fmtElapsed, isOverdue, pad2, plugBayOf, statusOf, type Plan, type Reefer, type Status } from '../model';
-import { setStatus, useStore } from '../store';
+import { DECK_TIERS, HOLD_TIERS, ROWS_ORDER, bayGroupLabel, fmtElapsed, isInRange, isOverdue, pad2, RANGE_OFF_TAGS, remindFor, plugBayOf, statusOf, type Plan, type Reefer, type Status } from '../model';
+import { setInRange, setStatus, useStore } from '../store';
 import { categoryOf, isDone, passes, restowHere, shortNo, type Filter } from '../view';
 import { bayCells, cellKey, type CellData } from '../bayCells';
 
@@ -8,6 +8,8 @@ interface Props {
   bay: number;
   filter: Filter;
   quickMark: boolean;
+  /** "In range" taps: a connected reefer gets / loses the mark, any other opens the card */
+  rangeMode?: boolean;
   onOpen: (r: Reefer) => void;
   onBay: (bay: number) => void;
   now: number;
@@ -28,19 +30,28 @@ function nextStatus(cur: Status | undefined, mode: Filter['mode']): Status | und
   return null;
 }
 
-export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now, hl, readOnly }: Props) {
+export function BayView({ plan, bay, filter, quickMark, rangeMode, onOpen, onBay, now, hl, readOnly }: Props) {
   const { marks, settings } = useStore();
   const { cells, inBay } = bayCells(plan, bay, filter);
   const key = cellKey;
 
   const shown = inBay.filter(r => passes(r, filter));
   const done = shown.filter(r => isDone(marks[r.cont], filter)).length;
+  const connected = shown.filter(r => statusOf(marks[r.cont]) === 'connected');
+  const inRange = connected.filter(r => isInRange(marks[r.cont])).length;
   const foundHere = Object.entries(marks).filter(([, m]) => m.foundBay === bay);
 
   const usedRows = ROWS_ORDER.filter(row => [...DECK_TIERS, ...HOLD_TIERS].some(t => cells.get(key(row, t))?.slot));
   const tiersWith = (tiers: number[]) => tiers.filter(t => usedRows.some(row => cells.get(key(row, t))?.slot));
 
   const tap = (r: Reefer) => {
+    if (rangeMode && !readOnly) {
+      const m = marks[r.cont];
+      // a tag "out of range" / "no power" must be taken off in the card first
+      if (statusOf(m) === 'connected' && !m!.tags.some(t => RANGE_OFF_TAGS.includes(t))) { setInRange(r.cont, r.pos, !isInRange(m)); return; }
+      onOpen(r);
+      return;
+    }
     if (quickMark && !readOnly) {
       const next = nextStatus(statusOf(marks[r.cont]), filter.mode);
       if (next !== null) { setStatus(r.cont, r.pos, next); return; }
@@ -58,7 +69,7 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now, hl, 
     const cls = [
       half ? 'half' : 'full', `c-${categoryOf(r)}`,
       st === 'connected' ? 'loaded' : '', st === 'disconnected' ? 'disc' : '', st === 'discharged' ? 'gone' : '',
-      isOverdue(m, settings.remindHours, now) ? 'overdue' : '',
+      isOverdue(m, remindFor(r, settings.remindHours), now) ? 'overdue' : '',
       restowHere(r, filter) ? 'restow' : '', r.tempDiff ? 'tdiff' : '',
       hl?.[r.cont] ? `pv-${hl[r.cont]}` : '',
       m && (m.tags.length || m.note || m.foundBay !== undefined || m.movedFrom) ? 'issue' : '',
@@ -70,7 +81,7 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now, hl, 
           ? <span class="pod elapsed">{fmtElapsed(m?.disconnectedAt, now)}</span>
           : <span class="pod">{r.pod}</span>)}
         {size20 && <span class="t20">{half ? size20 : `20${size20}`}</span>}
-        {st === 'connected' && <span class="tick">✓</span>}
+        {st === 'connected' && (isInRange(m) ? <span class="range-dot cell-dot" title="In range" /> : <span class="tick">✓</span>)}
         {st === 'discharged' && <span class="tick gone-mark">↓</span>}
       </button>
     );
@@ -117,6 +128,7 @@ export function BayView({ plan, bay, filter, quickMark, onOpen, onBay, now, hl, 
       <div class="bay-head">
         <button class="icon-btn" onClick={() => onBay(-1)} aria-label="All bays">‹</button>
         <h2>Bay {bayGroupLabel(bay)}</h2>
+        {inRange > 0 && <span class="range-count"><i class="range-dot" />In range {inRange}/{connected.length}</span>}
         <span class="progress-text">{done}/{shown.length}</span>
       </div>
       {grid(tiersWith(DECK_TIERS), 'DECK')}

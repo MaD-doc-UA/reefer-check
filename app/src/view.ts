@@ -12,9 +12,12 @@ export function categoryOf(r: Reefer): Category {
     if (s === 'CA') return 'ca';
     // v30 workbook: superfreezers come onto Special as SF (gas reefers as CA)
     if (s === 'SF' || s === 'SUPERFREEZER') return 'superfreezer';
+    // DG goes as the workbook Overview shows it (yellow), but a DG superfreezer is a superfreezer first
+    if (s === 'DG' && r.temp !== null && r.temp <= -50) return 'superfreezer';
     return 'pharma';
   }
   if (r.temp !== null && r.temp <= -50) return 'superfreezer';
+  if (r.dg?.length) return 'pharma'; // DG from the EDI (reefer not in the workbook)
   if ((r.o2 ?? 0) > 0 || (r.co2 ?? 0) > 0) return 'gas';
   return 'normal';
 }

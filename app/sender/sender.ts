@@ -7,7 +7,7 @@ import jsQR from 'jsqr';
 import { parseWorkbook } from '../src/parseWorkbook';
 import { DENSITY, encodeFrames, FrameCollector, parseFrame, type Density } from '../src/qrTransfer';
 import { mergeMarkSets, type Cleared, type ClearedV } from '../src/merge';
-import { fmtLocal, fmtWhen, logCsv, statusOf, type LogEntry, type Mark, type Marks, type Plan, type Reefer } from '../src/model';
+import { fmtLocal, fmtWhen, isInRange, logCsv, statusOf, type LogEntry, type Mark, type Marks, type Plan, type Reefer } from '../src/model';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -145,6 +145,9 @@ function rowsForExport() {
         tags: m.tags.join('; '), note: m.note,
         flag: m.notInPlan ? 'not in plan' : m.movedFrom ? `moved from ${m.movedFrom}` : '',
         updated: m.updatedAt,
+        // In range: phone time then (its zone) and who, empty when not in range
+        range: isInRange(m) ? `${fmtLocal(m.inRangeAt, false, m.inRangeTz)} ${m.inRangeBy || '?'}` : '',
+        rangeShow: isInRange(m) ? `${fmtWhen(m.inRangeAt, m.inRangeTz)} ${m.inRangeBy || '?'}` : '',
       };
     })
     .sort((a, b) => a.pos.localeCompare(b.pos) || a.cont.localeCompare(b.cont));
@@ -175,9 +178,9 @@ function renderMarks() {
   ($('saveLog') as HTMLButtonElement).disabled = !log.length;
   $('saveLog').textContent = `Save log CSV (${log.length})`;
   $('marksBody').innerHTML = rows.map(r =>
-    `<tr class="st-${r.status}"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td>${esc(r.status)}</td><td>${esc(r.whenShow)}</td><td>${esc(r.by)}</td><td>${esc(r.found)}</td><td>${esc(r.tags)}</td><td>${esc(r.note)}</td><td>${esc(r.flag)}</td></tr>`,
+    `<tr class="st-${r.status}"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td>${esc(r.status)}</td><td>${esc(r.whenShow)}</td><td>${esc(r.by)}</td><td>${esc(r.found)}</td><td>${esc(r.tags)}</td><td>${esc(r.note)}</td><td>${esc(r.flag)}</td><td>${esc(r.rangeShow)}</td></tr>`,
   ).join('') + clr.map(r =>
-    `<tr class="st-cleared"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td></td><td>${esc(r.whenShow)}</td><td></td><td></td><td></td><td></td><td>cleared</td></tr>`,
+    `<tr class="st-cleared"><td>${esc(r.cont)}</td><td>${esc(r.pos)}</td><td>${esc(r.pod)}</td><td></td><td>${esc(r.whenShow)}</td><td></td><td></td><td></td><td></td><td>cleared</td><td></td></tr>`,
   ).join('');
 }
 
@@ -193,10 +196,10 @@ function download(text: string, name: string) {
 /** Columns read by the Excel macro ImportPhoneMarks (by header name). UPDATED = newest change wins. */
 function saveCsv() {
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  // TIME = phone clock then (its zone), UTC = the same moment in UTC (new last column, older macros skip it)
-  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC'];
-  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc].map(q).join(','));
-  for (const r of clearedRows()) lines.push([r.cont, r.pos, r.pol, r.pod, '', '', '', '', '', '', 'cleared', r.updated, r.utc].map(q).join(','));
+  // TIME = phone clock then (its zone), UTC = the same moment in UTC; IN RANGE = time + who (newest last column, older macros skip it)
+  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC,IN RANGE'];
+  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc, r.range].map(q).join(','));
+  for (const r of clearedRows()) lines.push([r.cont, r.pos, r.pol, r.pod, '', '', '', '', '', '', 'cleared', r.updated, r.utc, ''].map(q).join(','));
   download('﻿' + lines.join('\r\n'), 'reefer-marks');
 }
 

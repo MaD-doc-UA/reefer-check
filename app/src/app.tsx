@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isOverdue, statusOf, type Reefer } from './model';
+import { isOverdue, remindFor, statusOf, type Reefer } from './model';
 import { dismissStorageError, setUser, STORAGE_LIMIT, storagePercent, useStore } from './store';
 import { doneLabel, isDone, passes, restowHere, type Filter } from './view';
 import { BayView } from './components/BayView';
-import { BayList, Issues, Search } from './components/Lists';
+import { BayList, Issues, Search, Special } from './components/Lists';
 import { Overview } from './components/Overview';
 import { ContainerSheet } from './components/ContainerSheet';
 import { PlanPanel } from './components/PlanPanel';
@@ -28,12 +28,12 @@ function NameGate() {
   );
 }
 
-type Tab = 'bays' | 'search' | 'issues' | 'plan';
+type Tab = 'bays' | 'search' | 'special' | 'issues' | 'plan';
 const K_UI = 'reefer.ui.v1';
 
 type BaysLayout = 'tiles' | 'overview';
 
-function loadUi(): { filter: Filter; quickMark: boolean; layout?: BaysLayout } {
+function loadUi(): { filter: Filter; quickMark: boolean; inRange?: boolean; layout?: BaysLayout } {
   try {
     const s = localStorage.getItem(K_UI);
     if (s) return JSON.parse(s);
@@ -63,13 +63,15 @@ export function App() {
   const [uiFilter, setFilter] = useState<Filter>(ui0.filter);
   const filter: Filter = { ...uiFilter, planPort: plan?.currentPort, ports: plan?.ports, marks };
   const [quickMark, setQuickMark] = useState<boolean>(ui0.quickMark);
+  // "In range" taps on the bay: excludes Quick mark
+  const [rangeMode, setRangeMode] = useState<boolean>(!!ui0.inRange && !ui0.quickMark);
   const [layout, setLayout] = useState<BaysLayout>(ui0.layout === 'overview' ? 'overview' : 'tiles');
   const [now, setNow] = useState(Date.now());
   const notified = useRef(new Set<string>());
 
   useEffect(() => {
-    try { localStorage.setItem(K_UI, JSON.stringify({ filter: uiFilter, quickMark, layout })); } catch { /* ignore */ }
-  }, [uiFilter, quickMark, layout]);
+    try { localStorage.setItem(K_UI, JSON.stringify({ filter: uiFilter, quickMark, inRange: rangeMode, layout })); } catch { /* ignore */ }
+  }, [uiFilter, quickMark, rangeMode, layout]);
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => undefined); // ask the browser not to evict our data
@@ -84,12 +86,12 @@ export function App() {
     if (plan && (uiFilter.mode === 'pol' || uiFilter.mode === 'pod') && !uiFilter.port) setFilter({ ...uiFilter, port: plan.currentPort || plan.ports[0] || '' });
   }, [plan, uiFilter]);
 
-  const overdue = plan ? plan.reefers.filter(r => isOverdue(marks[r.cont], settings.remindHours, now)) : [];
+  const overdue = plan ? plan.reefers.filter(r => isOverdue(marks[r.cont], remindFor(r, settings.remindHours), now)) : [];
   useEffect(() => {
     const fresh = overdue.filter(r => !notified.current.has(r.cont));
     if (fresh.length) {
       fresh.forEach(r => notified.current.add(r.cont));
-      notify(`${overdue.length} reefer(s) disconnected over ${settings.remindHours} h: confirm discharge`);
+      notify(`${overdue.length} reefer(s) disconnected too long: confirm discharge`);
     }
   }, [overdue.length]);
 
@@ -113,10 +115,16 @@ export function App() {
           )}
         </div>
         {plan && tab === 'bays' && (
-          <label class="switch" title="Tap a slot to do the next step without opening it">
-            <input type="checkbox" checked={quickMark} onChange={e => setQuickMark((e.target as HTMLInputElement).checked)} />
-            <span>Quick mark</span>
-          </label>
+          <div class="switches">
+            <label class="switch" title="Tap a slot to do the next step without opening it">
+              <input type="checkbox" checked={quickMark} onChange={e => { const on = (e.target as HTMLInputElement).checked; setQuickMark(on); if (on) setRangeMode(false); }} />
+              <span>Quick mark</span>
+            </label>
+            <label class="switch switch-range" title="Tap a connected reefer to mark it In range (tap again to take it off)">
+              <input type="checkbox" checked={rangeMode} onChange={e => { const on = (e.target as HTMLInputElement).checked; setRangeMode(on); if (on) setQuickMark(false); }} />
+              <span>In range</span>
+            </label>
+          </div>
         )}
       </header>
 
@@ -157,7 +165,7 @@ export function App() {
 
       {overdue.length > 0 && tab !== 'issues' && (
         <button class="overdue-banner" onClick={() => setTab('issues')}>
-          ⚠ {overdue.length} reefer{overdue.length > 1 ? 's' : ''} disconnected over {settings.remindHours} h. Confirm discharge ›
+          ⚠ {overdue.length} reefer{overdue.length > 1 ? 's' : ''} disconnected too long. Confirm discharge ›
         </button>
       )}
 
@@ -173,14 +181,15 @@ export function App() {
                 ? <Overview plan={plan} filter={filter} onBay={setBay} />
                 : <BayList plan={plan} filter={filter} onBay={setBay} now={now} />}
             </>
-          : <BayView plan={plan} bay={bay} filter={filter} quickMark={quickMark} onOpen={setOpen} onBay={setBay} now={now} />)}
+          : <BayView plan={plan} bay={bay} filter={filter} quickMark={quickMark} rangeMode={rangeMode} onOpen={setOpen} onBay={setBay} now={now} />)}
         {plan && tab === 'search' && <Search plan={plan} onOpen={setOpen} bay={bay} />}
+        {plan && tab === 'special' && <Special plan={plan} onOpen={setOpen} now={now} />}
         {plan && tab === 'issues' && <Issues plan={plan} filter={filter} onOpen={setOpen} now={now} />}
         {tab === 'plan' && <PlanPanel />}
       </main>
 
       <nav class="tabs">
-        {([['bays', 'Bays'], ['search', 'Search'], ['issues', 'Issues'], ['plan', 'Plan']] as [Tab, string][]).map(([t, label]) => (
+        {([['bays', 'Bays'], ['search', 'Search'], ['special', 'Special'], ['issues', 'Issues'], ['plan', 'Plan']] as [Tab, string][]).map(([t, label]) => (
           <button class={tab === t ? 'on' : ''} onClick={() => { setTab(t); if (t === 'bays' && tab === 'bays') setBay(-1); }}>
             {label}{t === 'issues' && overdue.length > 0 ? <span class="tab-dot">{overdue.length}</span> : null}
           </button>

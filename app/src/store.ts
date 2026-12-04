@@ -1,6 +1,6 @@
 // Local persistence (only on this phone), activity log and merging marks into a new plan.
 import { useEffect, useState } from 'preact/hooks';
-import { emptyMark, hasContent, logCsv, nowIso, plugBayOf, tzNow, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
+import { emptyMark, hasContent, isInRange, logCsv, RANGE_OFF_TAGS, nowIso, plugBayOf, tzNow, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
 import { allGroups, bumpVersions, GROUP_OF, GROUPS, groupTime, mergeMarkSets, type ClearedV } from './merge';
 import type { TransferPayload } from './qrTransfer';
 import { ediSummary, type EdiUpdate } from './ediUpdate';
@@ -262,8 +262,26 @@ export function setStatus(cont: string, pos: string, status: Status | undefined)
         foundBay: undefined, foundPos: undefined,
       };
   }
+  // "In range" lives only while connected: disconnect / discharge / unmark take it off
+  const offRange = status !== 'connected' && !!state.marks[cont]?.inRange;
+  if (offRange) change = { ...change, ...RANGE_OFF };
   writeMark(cont, change);
-  addLog([{ action: status ?? 'unmarked', cont, pos, detail: prev ? `was ${prev}` : undefined }]);
+  addLog([
+    { action: status ?? 'unmarked', cont, pos, detail: prev ? `was ${prev}` : undefined },
+    ...(offRange ? [{ action: 'inrange-' as LogAction, cont, pos, detail: status ?? 'unmarked' }] : []),
+  ]);
+  emit();
+}
+
+const RANGE_OFF: Partial<Mark> = { inRange: undefined, inRangeAt: undefined, inRangeBy: undefined, inRangeTz: undefined };
+
+/** "In range" check of a connected reefer (on = true sets it, false takes it off). */
+export function setInRange(cont: string, pos: string, on: boolean) {
+  const m = state.marks[cont];
+  if (on && statusOf(m) !== 'connected') return;
+  if (on === isInRange(m) && on === !!m?.inRange) return;
+  writeMark(cont, on ? { inRange: true, inRangeAt: nowIso(), inRangeBy: state.user || '?', inRangeTz: tzNow() } : RANGE_OFF);
+  addLog([{ action: on ? 'inrange+' : 'inrange-', cont, pos }]);
   emit();
 }
 
@@ -297,8 +315,11 @@ export function markFound(cont: string, plannedPos: string, bay: number, pos?: s
 
 export function setTags(cont: string, tags: Tag[]) {
   const before = state.marks[cont]?.tags ?? [];
-  writeMark(cont, { tags });
+  // "out of range" / "no power" added: the reefer is no longer in range
+  const offRange = !!state.marks[cont]?.inRange && tags.some(t => RANGE_OFF_TAGS.includes(t) && !before.includes(t));
+  writeMark(cont, offRange ? { tags, ...RANGE_OFF } : { tags });
   addLog([
+    ...(offRange ? [{ action: 'inrange-' as LogAction, cont, pos: planPos(cont), detail: tags.filter(t => RANGE_OFF_TAGS.includes(t)).join(', ') }] : []),
     ...tags.filter(t => !before.includes(t)).map(t => ({ action: 'tag+' as LogAction, cont, pos: planPos(cont), detail: t })),
     ...before.filter(t => !tags.includes(t)).map(t => ({ action: 'tag-' as LogAction, cont, pos: planPos(cont), detail: t })),
   ]);

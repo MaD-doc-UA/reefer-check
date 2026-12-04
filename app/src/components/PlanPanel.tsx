@@ -260,6 +260,7 @@ export function PlanPanel() {
             <button class={settings.remindHours === h ? 'on' : ''} onClick={() => setRemindHours(h)}>{h} h</button>
           ))}
         </div>
+        <p class="muted small">Special reefers (superfreezer, CA, CT, pharma): always 30 min. DG and normal reefers: as set here.</p>
         <p class="muted small">The reminder shows as a red banner when you open the app. A phone notification is also tried, but phones may not deliver it while the app is closed.</p>
       </div>
 

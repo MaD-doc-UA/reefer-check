@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
-import { BAY_GROUPS, TAGS, bayGroupLabel, fmtElapsed, fmtWhen, pad2, plugBayOf, statusOf, type Reefer, type Status, type Tag } from '../model';
-import { markFound, setNote, setStatus, setTags, useStore } from '../store';
+import { BAY_GROUPS, RANGE_OFF_TAGS, SPECIAL_LABEL, TAGS, bayGroupLabel, fmtElapsed, fmtWhen, isDg, isInRange, pad2, plugBayOf, specialKind, statusOf, type Reefer, type Status, type Tag } from '../model';
+import { markFound, setInRange, setNote, setStatus, setTags, useStore } from '../store';
 import { CATEGORY_LABEL, categoryOf, fmtNum, fmtPos, fmtTemp, type Filter } from '../view';
 
 interface Props {
@@ -79,6 +79,13 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
   const [row, setRow] = useState<number>(-1);
   const [pos, setPos] = useState<string>('');
   const cat = categoryOf(r);
+  const kind = specialKind(r);
+  // special reefers by their Special-tab kind (a DG superfreezer: "Superfreezer · DG"), the rest as the Overview colours
+  const typeText = kind
+    ? SPECIAL_LABEL[kind] + (kind === 'SF' && isDg(r) ? ' · DG' : '') + (kind === 'PHARMA' && r.special ? ` (${r.special})` : '')
+    : CATEGORY_LABEL[cat];
+  const inRange = isInRange(m);
+  const rangeBlocked = st === 'connected' && !!m?.tags.some(t => RANGE_OFF_TAGS.includes(t));
   const otherBay = contextBay !== null && contextBay !== r.plugBay;
   const history = log.filter(e => e.cont === r.cont).slice(-20).reverse();
   const tree = slotTree(plan?.slots ?? [], bay);
@@ -122,7 +129,8 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
           {r.tempDiff && <div><span>Manifest temp</span><b class="bad">{fmtTemp(r.manTemp)} (differs)</b></div>}
           <div><span>Vent / Hum</span><b>{fmtNum(r.vent) || '0'} / {fmtNum(r.hum) || '0'}</b></div>
           {((r.o2 ?? 0) > 0 || (r.co2 ?? 0) > 0) && <div><span>O2 / CO2</span><b>{fmtNum(r.o2)} / {fmtNum(r.co2)} %</b></div>}
-          <div><span>Type</span><b><i class={`dot c-${cat}`} />{CATEGORY_LABEL[cat]}{r.special && cat !== 'ct' && cat !== 'ca' ? ` (${r.special})` : ''}</b></div>
+          <div><span>Type</span><b><i class={`dot c-${cat}`} />{typeText}</b></div>
+          {r.dg?.length ? <div><span>DG</span><b>{r.dg.map(d => `class ${d.cls}${d.un ? ` · UN ${d.un}` : ''}`).join(', ')}</b></div> : null}
           {r.noManifest && <div><span>Manifest</span><b class="bad">not in the workbook: set point from the EDI</b></div>}
           {r.attention !== null && <div><span>Attention</span><b>{r.attention || 'listed'}</b></div>}
           {r.posNote && <div><span>Position note</span><b>{r.posNote}</b></div>}
@@ -153,8 +161,15 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
             {a.label}
           </button>
         ))}
+        {st === 'connected' && (
+          <button class={`big-btn range-btn ${inRange ? 'on' : 'alt'}`} disabled={rangeBlocked} onClick={() => setInRange(r.cont, r.pos, !inRange)}>
+            {inRange ? <><i class="range-dot" />In range · undo</> : 'In range'}
+          </button>
+        )}
+        {rangeBlocked && <p class="muted small center">Tag "out of range" / "no power" is set: remove it to mark In range.</p>}
         <div class="muted small center stamps">
           {m?.loadedAt && <span>connected by {m.loadedBy || '?'} · {fmtTime(m.loadedAt, m.loadedTz)}</span>}
+          {inRange && m?.inRangeAt && <span>in range by {m.inRangeBy || '?'} · {fmtTime(m.inRangeAt, m.inRangeTz)}</span>}
           {m?.disconnectedAt && <span>disconnected by {m.disconnectedBy || '?'} · {fmtTime(m.disconnectedAt, m.disconnectedTz)}</span>}
           {m?.dischargedAt && <span>discharged by {m.dischargedBy || '?'} · {fmtTime(m.dischargedAt, m.dischargedTz)}</span>}
         </div>

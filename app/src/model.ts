@@ -1,6 +1,37 @@
 // Data model shared by the parser, the store and the UI.
 
-export type SpecialType = 'CT' | 'CA' | 'PHARMA' | 'SF' | '';
+export type SpecialType = 'CT' | 'CA' | 'PHARMA' | 'SF' | 'DG' | '';
+
+/** Special kinds of the Special tab (one per reefer). */
+export type SpecialKind = 'DG' | 'PHARMA' | 'CT' | 'CA' | 'SF';
+export const SPECIAL_KINDS: SpecialKind[] = ['DG', 'PHARMA', 'CT', 'CA', 'SF'];
+export const SPECIAL_LABEL: Record<SpecialKind, string> = { DG: 'DG', PHARMA: 'Pharma', CT: 'CT', CA: 'CA', SF: 'Superfreezer' };
+
+/** Carries dangerous goods: DG on the Special sheet, or DG lines in the EDI. */
+export function isDg(r: Reefer): boolean {
+  return (r.special ?? '').toUpperCase() === 'DG' || !!r.dg?.length;
+}
+
+/**
+ * Special kind of a reefer, or null. SF = Special sheet or set point <= -50 (it goes before DG: a DG superfreezer is SF);
+ * CT / CA / pharma = Special sheet only (manifest); DG = Special sheet or DG lines in the EDI.
+ */
+export function specialKind(r: Reefer): SpecialKind | null {
+  const s = (r.special ?? '').toUpperCase();
+  const sf = r.temp !== null && r.temp <= -50;
+  if (s === 'SF' || s === 'SUPERFREEZER' || sf) return 'SF';
+  if (s === 'CT') return 'CT';
+  if (s === 'CA') return 'CA';
+  if (s === 'DG' || (!s && r.dg?.length)) return 'DG';
+  if (s) return 'PHARMA';
+  return null;
+}
+
+/** Reminder after disconnect, hours: 30 min for SF / CA / CT / pharma, the phone setting for DG and the rest. */
+export function remindFor(r: Reefer | undefined, remindHours: number): number {
+  const k = r ? specialKind(r) : null;
+  return k && k !== 'DG' ? 0.5 : remindHours;
+}
 
 export interface Reefer {
   cont: string;          // full container number, e.g. ABCU1234567 (key for marks)
@@ -111,9 +142,14 @@ export interface Mark {
    * so a merge takes each group from the later change whatever the phone clocks say. Missing = older data.
    */
   v?: GroupVersions;
+  /** "In range" check (only meaningful while connected): who and when */
+  inRange?: boolean;
+  inRangeAt?: string;
+  inRangeBy?: string;
+  inRangeTz?: number;
 }
 
-export type MarkGroup = 'st' | 'found' | 'tags' | 'note';
+export type MarkGroup = 'st' | 'found' | 'tags' | 'note' | 'rng';
 export type GroupVersions = Partial<Record<MarkGroup, number>>;
 
 /** Fields of each group (notInPlan is not here: every phone works it out from its own plan). */
@@ -123,13 +159,22 @@ export const MARK_GROUPS: Record<MarkGroup, (keyof Mark)[]> = {
   found: ['foundBay', 'foundPos'],
   tags: ['tags'],
   note: ['note'],
+  rng: ['inRange', 'inRangeAt', 'inRangeBy', 'inRangeTz'],
 };
+
+/** Tags that mean the reefer is not in range: they take the "In range" mark off. */
+export const RANGE_OFF_TAGS: Tag[] = ['out of range', 'no power'];
+
+/** In range now: marked, still connected, and no "out of range" / "no power" tag (a merge may bring one in later). */
+export function isInRange(m: Mark | undefined): boolean {
+  return !!m?.inRange && statusOf(m) === 'connected' && !m.tags.some(t => RANGE_OFF_TAGS.includes(t));
+}
 
 export type Marks = Record<string, Mark>;
 
 export type LogAction =
   | 'loaded' | 'connected' | 'disconnected' | 'discharged' | 'unmarked'
-  | 'found' | 'tag+' | 'tag-' | 'note' | 'plan' | 'merge' | 'remove' | 'port';
+  | 'found' | 'tag+' | 'tag-' | 'note' | 'plan' | 'merge' | 'remove' | 'port' | 'inrange+' | 'inrange-';
 
 export function statusOf(m: Mark | undefined): Status | undefined {
   if (!m) return undefined;
