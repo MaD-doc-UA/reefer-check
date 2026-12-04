@@ -1,9 +1,17 @@
 // Offline cache for the app shell. Plan data is never fetched over the network:
 // it lives in the phone's local storage only.
-const CACHE = 'reefer-check-v7';
+// The build (vite.config.ts) puts its hash and the list of hashed files in place of the two markers below.
+// All of them are cached on install: the app must open offline right after an update, even if
+// the phone never opened the new version online (before, the JS was cached only on first use
+// and could be lost with the old cache, leaving the app on the splash).
+const BUILD = '__BUILD__';
+const ASSETS = [/*__ASSETS__*/];
+const CACHE = 'reefer-check-' + BUILD;
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './splash.webp', './splash-glow.webp'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './manifest.webmanifest', './icon-512.png', './splash.webp', './splash-glow.webp'])));
+  // cache: 'reload' skips the HTTP cache, so an old index.html cannot pair with new files
+  event.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.concat(ASSETS).map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -51,7 +59,7 @@ self.addEventListener('fetch', event => {
     });
     event.waitUntil(net.catch(() => {}));
     event.respondWith((async () => {
-      const cached = await caches.match('./index.html');
+      const cached = await caches.match('./index.html', { ignoreVary: true });
       if (!cached) return net;
       const slow = new Promise(resolve => setTimeout(() => resolve(cached), 2000));
       return Promise.race([net.catch(() => cached), slow]);
@@ -59,9 +67,9 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // hashed assets: cache first
+  // hashed assets: cache first (ignoreVary: a 'Vary: Origin' header must not hide a cached file)
   event.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(res => {
+    caches.match(req, { ignoreVary: true }).then(hit => hit || fetch(req).then(res => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(req, copy));
