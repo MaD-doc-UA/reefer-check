@@ -8,6 +8,8 @@ export interface TransferPayload {
   v: 1;
   by: string;
   sentAt: string;
+  /** the port open on the sender (its marks are of that port); older apps send none */
+  port?: string;
   plan?: Plan;
   marks: Marks;
   log?: LogEntry[];

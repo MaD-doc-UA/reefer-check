@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import jsQR from 'jsqr';
 import { DENSITY, encodeFrames, FrameCollector, parseFrame, type Density, type TransferPayload } from '../qrTransfer';
 import { applyTransfer, getState, isOlderPortPlan, portChangeOf, transferPayload } from '../store';
+import { askOldMarks, otherPortNote } from '../openFile';
 import { askPortChange } from '../portAsk';
 import { fmtWhen } from '../model';
 
@@ -234,10 +235,10 @@ export function QrReceive({ onClose, onDone }: { onClose: () => void; onDone: (m
         closeOld = a === 'close';
       } else if (!confirm(`Replace your plan "${cur.fileName}" with "${result.plan.fileName}"? Your marks are kept and merged.`)) return;
     }
-    const r = applyTransfer(result, closeOld);
+    const r = applyTransfer(result, closeOld, askOldMarks);
     onDone(`Received from ${result.by || 'colleague'}: ` +
       (r.planApplied ? `plan ${result.plan!.fileName}, ` : r.oldPlan ? `plan of a port closed here not taken, ` : result.plan ? 'same plan, ' : '') +
-      `${r.updated} containers updated, ${r.logAdded} log lines added` + (r.skipped ? `, ${r.skipped} marks of a closed port ignored.` : '.'));
+      `${r.updated} containers updated, ${r.logAdded} log lines added` + (r.skipped ? `, ${r.skipped} marks of a closed port ignored.` : '.') + otherPortNote(r.otherPort));
   };
 
   if (result) {

@@ -533,7 +533,7 @@ function currentSession(): { marks: Marks; cleared: Record<string, string>; clea
 
 /** Marks + log as a JSON file (backup / sharing with a colleague). */
 export function exportMarks(): Blob {
-  const data = { kind: 'reefer-marks', version: 2, exportedAt: nowIso(), by: state.user, plan: state.plan?.fileName ?? '', ...currentSession() };
+  const data = { kind: 'reefer-marks', version: 2, exportedAt: nowIso(), by: state.user, plan: state.plan?.fileName ?? '', openPort: openPort(), ...currentSession() };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }
 
@@ -548,8 +548,43 @@ export interface MergeResult {
   cutoff: string;    // that port close time ('' = none)
 }
 
+/** The port open on this phone ('' = none: no plan, or its port is closed already and no new plan is open). */
+export function openPort(): string {
+  const p = state.plan?.currentPort ?? '';
+  if (!p || (state.closedPort && samePort(state.closedPort, p))) return '';
+  return p;
+}
+
+/**
+ * Time cutoff for marks that came from another phone. The cutoff only keeps out marks of a port closed here; marks
+ * made at the port open on this phone are taken whatever their time (the sender closed or opened ports at
+ * other times than this phone, and sends only its open port anyway). An old file (no port) keeps the cutoff
+ * unless `askOld` says the skipped marks are of the open port.
+ */
+function cutFor(port: string | undefined, dry: () => number, askOld?: AskOld): { cut: string; otherPort: string } {
+  const cut = cutoffTime();
+  const open = openPort();
+  if (port) {
+    if (open && samePort(port, open)) return { cut: '', otherPort: '' };
+    const closedHere = !!state.closedPort && samePort(port, state.closedPort) || state.archive.some(a => samePort(port, a.port));
+    return { cut, otherPort: closedHere ? '' : port };
+  }
+  if (!cut || !open || !askOld) return { cut, otherPort: '' };
+  const n = dry();
+  return { cut: n && askOld(n, cut, state.closedPort ?? '', open) ? '' : cut, otherPort: '' };
+}
+
+export type AskOld = (skipped: number, cutoff: string, closed: string, open: string) => boolean;
+
+/** How many incoming marks the port-close cutoff would ignore (nothing is changed). */
+function dryRunSkipped(incomingMarks: Marks, incomingCleared: Record<string, string>, incomingClearedV: ClearedV): number {
+  return mergeMarkSets(
+    { marks: state.marks, cleared: state.cleared, clearedV: state.clearedV },
+    { marks: incomingMarks, cleared: incomingCleared, clearedV: incomingClearedV }, cutoffTime()).skipped;
+}
+
 /** Merge a marks file (Save marks file, archived port, backup) from a colleague or this phone. */
-export function importMarks(json: string): MergeResult & { by: string; port?: string } {
+export function importMarks(json: string, askOld?: AskOld): MergeResult & { by: string; port?: string; otherPort: string } {
   let data;
   try { data = JSON.parse(json); } catch { throw new Error('This is not a marks file (not readable as JSON).'); }
   if (data?.kind === 'reefer-qr') throw new Error('This is a QR transfer, not a marks file.');
@@ -557,7 +592,10 @@ export function importMarks(json: string): MergeResult & { by: string; port?: st
   const by = String(data.by || '');
   const cleared = data.cleared && typeof data.cleared === 'object' ? (data.cleared as Record<string, string>) : {};
   const clearedV = data.clearedV && typeof data.clearedV === 'object' ? (data.clearedV as ClearedV) : {};
-  return { ...mergeMarks(data.marks as Marks, Array.isArray(data.log) ? (data.log as LogEntry[]) : [], by, cleared, clearedV), by, port: data.port };
+  // marks of an open port (new files) or of an archived port (archive export); none in files of older apps
+  const port = typeof data.openPort === 'string' && data.openPort ? data.openPort : typeof data.port === 'string' && data.port ? data.port : undefined;
+  const { cut, otherPort } = cutFor(port, () => dryRunSkipped(data.marks as Marks, cleared, clearedV), askOld);
+  return { ...mergeMarks(data.marks as Marks, Array.isArray(data.log) ? (data.log as LogEntry[]) : [], by, cleared, clearedV, cut), by, port: data.port, otherPort };
 }
 
 /** Marks / log lines older than this belong to a closed port (closed on this phone, or CLOSE PORT in Excel). */
@@ -566,8 +604,7 @@ export function cutoffTime(): string {
   return a > b ? a : b;
 }
 
-function mergeMarks(incomingMarks: Marks, incomingLog: LogEntry[], from: string | undefined, incomingCleared: Record<string, string> = {}, incomingClearedV: ClearedV = {}): MergeResult {
-  const cut = cutoffTime();
+function mergeMarks(incomingMarks: Marks, incomingLog: LogEntry[], from: string | undefined, incomingCleared: Record<string, string>, incomingClearedV: ClearedV, cut: string): MergeResult {
   // per group of fields: the later change (higher version counter) wins (see merge.ts)
   const { marks, cleared, clearedV, updated, same, skipped } = mergeMarkSets(
     { marks: state.marks, cleared: state.cleared, clearedV: state.clearedV },
@@ -591,6 +628,7 @@ export function transferPayload(withPlan: boolean, withLog: boolean): TransferPa
   const cur = currentSession();
   return {
     kind: 'reefer-qr', v: 1, by: state.user, sentAt: nowIso(),
+    port: openPort() || undefined,
     plan: withPlan && state.plan ? state.plan : undefined,
     marks: cur.marks,
     cleared: cur.cleared,
@@ -603,15 +641,16 @@ export function transferPayload(withPlan: boolean, withLog: boolean): TransferPa
  * Apply a received QR transfer: the plan (if sent, different from ours and not of a port closed here), then merge the marks.
  * closeOld: the plan is for another port and the user chose to close the open port first.
  */
-export function applyTransfer(p: TransferPayload, closeOld = false): { planApplied: boolean; oldPlan: boolean } & MergeResult {
+export function applyTransfer(p: TransferPayload, closeOld = false, askOld?: AskOld): { planApplied: boolean; oldPlan: boolean; otherPort: string } & MergeResult {
   let planApplied = false;
   const oldPlan = !!p.plan && isOlderPortPlan(p.plan);
   if (p.plan && p.plan.id !== state.plan?.id && !oldPlan) {
-    if (closeOld && !closePort(p.plan)) return { planApplied, oldPlan, updated: 0, same: 0, logAdded: 0, skipped: 0, cutoff: '' };
+    if (closeOld && !closePort(p.plan)) return { planApplied, oldPlan, otherPort: '', updated: 0, same: 0, logAdded: 0, skipped: 0, cutoff: '' };
     applyPlan(p.plan);
     planApplied = true;
   }
-  return { planApplied, oldPlan, ...mergeMarks(p.marks, p.log ?? [], p.by, p.cleared ?? {}, p.clearedV ?? {}) };
+  const { cut, otherPort } = cutFor(p.port, () => dryRunSkipped(p.marks, p.cleared ?? {}, p.clearedV ?? {}), askOld);
+  return { planApplied, oldPlan, otherPort, ...mergeMarks(p.marks, p.log ?? [], p.by, p.cleared ?? {}, p.clearedV ?? {}, cut) };
 }
 
 // ---------------------------------------------------------------- close port

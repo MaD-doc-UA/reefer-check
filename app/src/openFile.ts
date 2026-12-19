@@ -1,13 +1,25 @@
 // Opening a file in the app: a plan (.xlsx / .xlsm), an EDI bay plan update (.edi / .zip) or a marks file (.json), picked in the app or shared to it
 // from another app (Android: Share > Reefer Check, see share_target in the manifest and sw.js).
 import { parseWorkbook } from './parseWorkbook';
-import { applyPlan, closePort, getState, importMarks, isOlderPortPlan, portChangeOf, setEdiPending } from './store';
+import { type AskOld, applyPlan, closePort, getState, importMarks, isOlderPortPlan, portChangeOf, setEdiPending } from './store';
 import { isEdiFile, readEdiFile } from './parseEdi';
 import { prepareEdiUpdate } from './ediUpdate';
 import { askPortChange } from './portAsk';
 import { clockWarning, fmtWhen } from './model';
 
 const fmtTime = (iso: string) => fmtWhen(iso);
+
+/** Marks from an older app (no port in them) made before the port close on this phone: ask whether they are of the open port. */
+export const askOldMarks: AskOld = (n, cutoff, closed, open) => confirm(
+  `${n} marks were made before you closed ${closed || 'the last port'} on this phone (${fmtTime(cutoff)}).
+
+Were they made at ${open}?
+
+OK = yes, take them. Cancel = no, ignore them (they belong to ${closed || 'the closed port'}).`);
+
+/** The marks were sent from a phone where another port is open. */
+export const otherPortNote = (otherPort: string) => otherPort
+  ? ` These marks are for ${otherPort}, but the open plan here is ${getState().plan?.currentPort || '?'}: open the ${otherPort} plan to see them.` : '';
 
 /** Opens a plan file; returns the message for the Plan tab ('' = cancelled by the user). */
 export async function openPlanFile(f: File): Promise<string> {
@@ -47,7 +59,7 @@ export async function openEdiFile(f: File): Promise<string> {
 
 /** Merges a marks file; returns the message for the Plan tab. */
 export async function mergeMarksFile(f: File): Promise<string> {
-  const r = importMarks(await f.text());
+  const r = importMarks(await f.text(), askOldMarks);
   const src = `${r.by || f.name}${r.port ? ` (archive of ${r.port})` : ''}`;
   const parts = [`Merged marks from ${src}: ${r.updated} containers updated`];
   if (r.same) parts.push(`${r.same} already up to date here`);
@@ -55,6 +67,7 @@ export async function mergeMarksFile(f: File): Promise<string> {
   let msg = parts.join(', ') + '.';
   if (r.skipped) msg += ` ${r.skipped} marks are older than the port close on this phone${r.cutoff ? ` (${fmtTime(r.cutoff)})` : ''} and were ignored: they belong to a closed port.`;
   if (!r.updated && !r.same && !r.skipped) msg += ' The file has no marks.';
+  msg += otherPortNote(r.otherPort);
   return msg;
 }
 
