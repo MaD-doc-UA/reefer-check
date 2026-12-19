@@ -28,7 +28,7 @@ export function BayList({ plan, filter, onBay, now, hl }: { plan: Plan; filter: 
 }
 
 /** range = show the green "In range" dot (Special and Search lists) */
-function ReeferRow({ r, onOpen, now, range }: { r: Reefer; onOpen: (r: Reefer) => void; now?: number; range?: boolean }) {
+function ReeferRow({ r, onOpen, now, range, tdiff }: { r: Reefer; onOpen: (r: Reefer) => void; now?: number; range?: boolean; tdiff?: boolean }) {
   const { marks } = useStore();
   const m = marks[r.cont];
   const st = statusOf(m);
@@ -38,6 +38,7 @@ function ReeferRow({ r, onOpen, now, range }: { r: Reefer; onOpen: (r: Reefer) =
       <span class="li-main">
         <b>{r.cont}{range && isInRange(m) ? <i class="range-dot" title="In range" /> : null}</b>
         <span class="muted">bay {bayGroupLabel(r.plugBay)} · {fmtPos(r.pos)} · {r.pol}→{r.pod} · {fmtTemp(r.temp)}{specialKind(r) === 'SF' && isDg(r) ? ' · DG' : ''}{r.carried ? ' · arrival plan' : ''}</span>
+        {tdiff && <span class="li-warn">Set <b>{fmtTemp(r.temp)}</b> / Manifest {fmtTemp(r.manTemp)}</span>}
         {st === 'disconnected' && <span class="li-warn">disconnected {fmtElapsed(m?.disconnectedAt, now)} ago by {m?.disconnectedBy || '?'}</span>}
         {m?.foundBay !== undefined && <span class="li-note">found {m.foundPos ? fmtPos(m.foundPos) : `in bay ${bayGroupLabel(m.foundBay)}`}</span>}
         {m && (m.tags.length > 0 || m.note) && <span class="li-note">{[...m.tags, m.note].filter(Boolean).join(' · ')}</span>}
@@ -83,14 +84,15 @@ export function Issues({ plan, filter, onOpen, now }: { plan: Plan; filter: Filt
   const noted = rs(r => { const m = marks[r.cont]; return !!m && (m.tags.length > 0 || m.note.trim() !== ''); });
   const notInPlan = Object.entries(marks).filter(([c, m]) => m.notInPlan && !byCont.has(c));
   const attention = rs(r => r.attention !== null);
-  const tdiff = rs(r => r.tempDiff);
+  // set point differs from the manifest: shown whatever the filter, like overdue (carried reefers are not compared)
+  const tdiff = plan.reefers.filter(r => r.tempDiff && !r.carried).sort((a, b) => a.pos.localeCompare(b.pos));
   const restow = rs(r => restowHere(r, filter));
 
-  const section = (title: string, list: Reefer[], hint?: string, cls = '') => list.length > 0 && (
+  const section = (title: string, list: Reefer[], hint?: string, cls = '', td = false) => list.length > 0 && (
     <div class={`card ${cls}`}>
       <h3>{title} <span class="muted">({list.length})</span></h3>
       {hint && <p class="muted small">{hint}</p>}
-      {list.map(r => <ReeferRow r={r} onOpen={onOpen} now={now} />)}
+      {list.map(r => <ReeferRow r={r} onOpen={onOpen} now={now} tdiff={td} />)}
     </div>
   );
 
@@ -116,7 +118,7 @@ export function Issues({ plan, filter, onOpen, now }: { plan: Plan; filter: Filt
       {section('Found in another bay', found)}
       {section('Your notes and tags', noted)}
       {section('Attention list (Excel)', attention)}
-      {section('Temperature differs (BAP vs manifest)', tdiff)}
+      {section('Set point differs from manifest', tdiff, undefined, '', true)}
       {section('Restow', restow)}
       {!anything && <p class="muted">Nothing to show for this filter.</p>}
     </div>

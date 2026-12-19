@@ -13,6 +13,8 @@ export interface EdiUpdate {
   removed: { cont: string; pos: string; note?: string }[];
   moved: { cont: string; from: string; to: string }[];
   tempDiff: number;
+  /** the reefers behind tempDiff: set point of the EDI vs the manifest */
+  tempDiffs: { cont: string; pos: string; bay: number; set: number | null; man: number | null }[];
   noManifest: number;
   podChanged: number;
   carried: number;
@@ -53,7 +55,7 @@ function viewOnlyUpdate(old: Plan | null, edi: EdiFile, reason: string): EdiUpda
   return {
     edi: { fileName: edi.fileName, port: name, code: edi.port, date: edi.date, voyage: edi.voyage, version: edi.version, nextPort: portName(edi.nextPort) },
     stage: 'final', plan, total: reefers.length, added: [], removed: [], moved: [],
-    tempDiff: 0, noManifest: 0, podChanged: 0, carried: 0, viewOnly: reason,
+    tempDiff: 0, tempDiffs: [], noManifest: 0, podChanged: 0, carried: 0, viewOnly: reason,
   };
 }
 
@@ -198,6 +200,7 @@ function makeUpdate(old: Plan | null, edi: EdiFile): EdiUpdate {
     total: reefers.filter(r => !r.carried).length,
     added, removed, moved,
     tempDiff: reefers.filter(r => !r.carried && r.tempDiff).length,
+    tempDiffs: reefers.filter(r => !r.carried && r.tempDiff).sort((a, b) => a.pos.localeCompare(b.pos)).map(r => ({ cont: r.cont, pos: r.pos, bay: r.plugBay, set: r.temp, man: r.manTemp })),
     noManifest: reefers.filter(r => !r.carried && r.noManifest).length,
     podChanged,
     carried: reefers.filter(r => r.carried).length,

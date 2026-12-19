@@ -37,9 +37,19 @@ export function EdiDialog({ u, onApplied }: { u: EdiUpdate; onApplied: (msg: str
           <div><span>Removed (not in the EDI)</span><b class={u.removed.length ? 'bad' : ''}>{u.removed.length}</b></div>
           {u.podChanged > 0 && <div><span>POD changed</span><b>{u.podChanged}</b></div>}
           {u.carried > 0 && <div><span>To discharge here (arrival plan)</span><b>{u.carried}</b></div>}
-          {u.tempDiff > 0 && <div><span>Set point differs from manifest</span><b class="bad">{u.tempDiff}</b></div>}
+          {u.tempDiff > 0 && <div><span>Set point differs from manifest (list below)</span><b class="bad">{u.tempDiff}</b></div>}
           {u.noManifest > 0 && <div><span>Not in the workbook (no manifest data)</span><b>{u.noManifest}</b></div>}
         </div>
+        {u.tempDiffs.length > 0 && (
+          <div class="warn">
+            <b>Set point differs from manifest:</b>
+            <div class="tdiff-list">
+              {u.tempDiffs.map(t => (
+                <div class="small">bay {bayGroupLabel(t.bay)} · {fmtPos(t.pos)} · {t.cont} · Set <b class="bad">{fmtTemp(t.set)}</b> / Manifest {fmtTemp(t.man)}</div>
+              ))}
+            </div>
+          </div>
+        )}
         {u.removed.length > 0 && (
           <div class="warn">
             <b>Removed:</b>
