@@ -92,6 +92,8 @@ export interface Plan {
   exportedZoned?: boolean;
   /** last CLOSE PORT in Excel (ISO): phone data older than this belongs to a closed port */
   cutoff?: string;
+  /** EXPORT TO PHONE "PORT NO" (workbook v34): port number of this plan, +1 at every CLOSE PORT in Excel */
+  portNo?: number;
   /** EDI 5-letter port codes -> workbook port names (PortGroups CODE / PORT) */
   portMap?: Record<string, string>;
   /** workbook, then EDI updates applied on this phone */
@@ -123,6 +125,8 @@ export interface Mark {
   note: string;
   updatedAt: string;
   updatedBy?: string;
+  /** port number (plan.portNo) of the port the last change was made at: Excel cuts older ports by it, not by the clock */
+  pn?: number;
   loadedAt?: string;
   loadedBy?: string;
   /** UTC offset (minutes) of the phone's zone at loadedAt / disconnectedAt / dischargedAt (older data: none) */
@@ -203,6 +207,7 @@ export interface LogEntry {
   cont?: string;
   pos?: string;     // planned position at that moment
   detail?: string;
+  pn?: number;      // port number of the plan then (workbook v34 and later; older: none)
 }
 
 /** Bay groups exactly as the Excel bay sheets. */
@@ -310,12 +315,12 @@ export function clockWarning(p: Pick<Plan, 'exportedAt' | 'exportedZoned'>, now 
 
 /**
  * Activity log as CSV text (phone and PC sender use the same columns; the Excel macro reads them by header name).
- * TIME = clock of the phone at that moment (its zone then), UTC = the same moment in UTC (new column, at the end).
+ * TIME = clock of the phone at that moment (its zone then), UTC = the same moment in UTC, PORT NO = port number (newest, last).
  */
 export function logCsv(log: LogEntry[]): string {
   const q = (s: string | undefined) => `"${(s ?? '').replace(/"/g, '""')}"`;
-  const lines = ['TIME,BY,ACTION,CONTAINER,POSITION,DETAIL,UTC'];
-  for (const e of log) lines.push([q(fmtLocal(e.t, true, e.tz)), q(e.by), q(e.action), q(e.cont), q(e.pos), q(e.detail), q(fmtLocal(e.t, true, 0))].join(','));
+  const lines = ['TIME,BY,ACTION,CONTAINER,POSITION,DETAIL,UTC,PORT NO'];
+  for (const e of log) lines.push([q(fmtLocal(e.t, true, e.tz)), q(e.by), q(e.action), q(e.cont), q(e.pos), q(e.detail), q(fmtLocal(e.t, true, 0)), q(e.pn !== undefined ? String(e.pn) : '')].join(','));
   return '﻿' + lines.join('\r\n');
 }
 

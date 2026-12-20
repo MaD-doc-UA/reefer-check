@@ -143,6 +143,7 @@ export async function parseWorkbook(file: File): Promise<Plan> {
   let exportedAt: string | undefined;
   let exportedZoned = false;
   let cutoff: string | undefined;
+  let portNo: number | undefined;
   for (const r of rowsOf(wb, 'EXPORT')) {
     const k = str(r[0]).toUpperCase();
     if (k === 'EXPORTED') {
@@ -150,6 +151,7 @@ export async function parseWorkbook(file: File): Promise<Plan> {
       exportedZoned = /\d:\d{2}(:\d{2})?(\.\d+)?\s*(Z|UTC|GMT|[+-]\d)/i.test(str(r[1]));
     }
     if (k === 'PHONE CUTOFF') cutoff = excelTimeToIso(r[1]);
+    if (k === 'PORT NO') { const n = Number(str(r[1])); if (Number.isInteger(n) && n > 0) portNo = n; }
   }
   if (!cutoff) {
     // PhoneCutoffUTC (planned for workbook v32) is in UTC; PhoneCutoff is in the PC's local time
@@ -217,7 +219,7 @@ export async function parseWorkbook(file: File): Promise<Plan> {
   const importedAt = nowIso();
   return {
     id: `${file.name}@${importedAt}`, fileName: file.name, importedAt, currentPort, ports, reefers, slots,
-    hasArrival, exportedAt, exportedZoned: exportedAt ? exportedZoned : undefined, cutoff,
+    hasArrival, exportedAt, exportedZoned: exportedAt ? exportedZoned : undefined, cutoff, portNo,
     portMap: Object.keys(portMap).length ? portMap : undefined,
     sources: [{ kind: 'xlsm', name: file.name, at: importedAt, date: exportedAt }],
   };

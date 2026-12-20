@@ -1,7 +1,7 @@
 // Local persistence (only on this phone), activity log and merging marks into a new plan.
 import { useEffect, useState } from 'preact/hooks';
 import { emptyMark, hasContent, isInRange, logCsv, RANGE_OFF_TAGS, nowIso, plugBayOf, tzNow, statusOf, type LogAction, type LogEntry, type Mark, type MarkGroup, type Marks, type Plan, type Status, type Tag } from './model';
-import { allGroups, bumpVersions, GROUP_OF, GROUPS, groupTime, mergeMarkSets, type ClearedV } from './merge';
+import { allGroups, bumpVersions, GROUP_OF, GROUPS, groupTime, isClosedPort, mergeMarkSets, type ClearedV } from './merge';
 import type { TransferPayload } from './qrTransfer';
 import { ediSummary, type EdiUpdate } from './ediUpdate';
 
@@ -195,7 +195,8 @@ function addLog(entries: Omit<LogEntry, 't' | 'by'>[]) {
   const t = nowIso();
   const tz = tzNow();
   const by = state.user || '?';
-  let log = [...state.log, ...entries.map(e => ({ t, tz, by, ...e }))];
+  const pn = portNoNow();
+  let log = [...state.log, ...entries.map(e => ({ t, tz, by, ...e, ...(pn !== undefined ? { pn } : {}) }))];
   if (log.length > LOG_MAX) log = log.slice(log.length - LOG_MAX);
   state = { ...state, log };
   save(K_LOG, log);
@@ -218,7 +219,8 @@ function writeMark(cont: string, change: Partial<Mark>) {
   for (const k of Object.keys(change)) { const g = GROUP_OF.get(k); if (g) { at[g] = t; changed.add(g); } }
   // and its version counter goes one above the highest seen (Lamport), so the phone clock does not decide a merge
   const v = bumpVersions(old ? old.v : state.clearedV[cont], changed);
-  const next: Mark = { ...prev, ...change, at, v, updatedAt: t, updatedBy: state.user || '?' };
+  const next: Mark = { ...prev, ...change, at, v, updatedAt: t, updatedBy: state.user || '?', pn: portNoNow() };
+  if (next.pn === undefined) delete next.pn;
   const marks = { ...state.marks };
   const cleared = { ...state.cleared };
   const clearedV = { ...state.clearedV };
@@ -522,11 +524,17 @@ function currentSession(): { marks: Marks; cleared: Record<string, string>; clea
   const cut = cutoffTime();
   if (!cut) return { marks: state.marks, cleared: state.cleared, clearedV: state.clearedV, log: state.log };
   const marks: Marks = {};
-  for (const [c, m] of Object.entries(state.marks)) if (m.updatedAt >= cut) marks[c] = m;
+  const pnNow = portNoNow();
+  for (const [c, m] of Object.entries(state.marks)) if (!isClosedPort(m.updatedAt, m.pn, cut, pnNow)) marks[c] = m;
   const cleared: Record<string, string> = {};
   const clearedV: ClearedV = {};
-  for (const [c, t] of Object.entries(state.cleared)) if (t >= cut) { cleared[c] = t; if (state.clearedV[c]) clearedV[c] = state.clearedV[c]; }
-  return { marks, cleared, clearedV, log: state.log.filter(e => e.t >= cut) };
+  for (const [c, t] of Object.entries(state.cleared)) if (!(cut && t < cut)) { cleared[c] = t; if (state.clearedV[c]) clearedV[c] = state.clearedV[c]; }
+  return { marks, cleared, clearedV, log: state.log.filter(e => !isClosedPort(e.t, e.pn, cut, pnNow)) };
+}
+
+/** Port number of the open plan (workbook v34 "PORT NO"); none when no port is open or the plan has no number. */
+function portNoNow(): number | undefined {
+  return openPort() ? state.plan?.portNo : undefined;
 }
 
 // ---------------------------------------------------------------- sharing
@@ -580,7 +588,7 @@ export type AskOld = (skipped: number, cutoff: string, closed: string, open: str
 function dryRunSkipped(incomingMarks: Marks, incomingCleared: Record<string, string>, incomingClearedV: ClearedV): number {
   return mergeMarkSets(
     { marks: state.marks, cleared: state.cleared, clearedV: state.clearedV },
-    { marks: incomingMarks, cleared: incomingCleared, clearedV: incomingClearedV }, cutoffTime()).skipped;
+    { marks: incomingMarks, cleared: incomingCleared, clearedV: incomingClearedV }, cutoffTime(), portNoNow()).skipped;
 }
 
 /** Merge a marks file (Save marks file, archived port, backup) from a colleague or this phone. */
@@ -608,9 +616,10 @@ function mergeMarks(incomingMarks: Marks, incomingLog: LogEntry[], from: string 
   // per group of fields: the later change (higher version counter) wins (see merge.ts)
   const { marks, cleared, clearedV, updated, same, skipped } = mergeMarkSets(
     { marks: state.marks, cleared: state.cleared, clearedV: state.clearedV },
-    { marks: incomingMarks, cleared: incomingCleared, clearedV: incomingClearedV }, cut);
+    { marks: incomingMarks, cleared: incomingCleared, clearedV: incomingClearedV }, cut, cut ? portNoNow() : undefined);
   const seen = new Set(state.log.map(logKey));
-  const incoming = incomingLog.filter(e => !seen.has(logKey(e)) && !(cut && e.t < cut));
+  const pn = cut ? portNoNow() : undefined;
+  const incoming = incomingLog.filter(e => !seen.has(logKey(e)) && !isClosedPort(e.t, e.pn, cut, pn));
   let log = [...state.log, ...incoming].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
   if (log.length > LOG_MAX) log = log.slice(log.length - LOG_MAX);
   state = { ...state, marks, cleared, clearedV, log };
@@ -711,8 +720,9 @@ export function closePort(next?: Plan): ArchivedPort | null {
     const keepStatus = st === 'connected' || st === 'disconnected';
     if (!keepStatus && !m.tags.length && !m.note.trim()) continue;
     marks[c] = keepStatus
-      ? { ...m, tags: [...m.tags], movedFrom: undefined, notInPlan: undefined, updatedAt: t, at: allGroups(t), v: bumpVersions(m.v, GROUPS) }
-      : { ...emptyMark(), tags: [...m.tags], note: m.note, updatedAt: t, updatedBy: m.updatedBy, at: allGroups(t), v: bumpVersions(m.v, GROUPS) };
+      ? { ...m, tags: [...m.tags], movedFrom: undefined, notInPlan: undefined, updatedAt: t, at: allGroups(t), v: bumpVersions(m.v, GROUPS), pn: next?.portNo }
+      : { ...emptyMark(), tags: [...m.tags], note: m.note, updatedAt: t, updatedBy: m.updatedBy, at: allGroups(t), v: bumpVersions(m.v, GROUPS), pn: next?.portNo };
+    if (marks[c].pn === undefined) delete marks[c].pn;
   }
   state = { ...state, marks, cleared: {}, clearedV: {}, log: [], since: t, closedPort: entry.port, archive, lastMerge: null, prevPlan: null };
   drop(K_PREV);

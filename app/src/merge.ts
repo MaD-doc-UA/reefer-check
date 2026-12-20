@@ -75,8 +75,18 @@ function readVersions(x: unknown): GroupVersions | undefined {
   return Object.keys(v).length ? v : undefined;
 }
 
-/** Merge incoming marks (and their tombstones) into ours. Pure: returns new objects. cut = port close time ('' = none). */
-export function mergeMarkSets(mine: MarkSet, inc: MarkSet, cut: string): MarksMerge {
+/**
+ * Belongs to a closed port? With port numbers on both sides (workbook v34) the number decides, so a phone clock
+ * hours off does not matter; otherwise the time against the port close time cut ('' = none).
+ */
+export function isClosedPort(t: string, pn: number | undefined, cut: string, pnNow: number | undefined): boolean {
+  if (typeof pn === 'number' && pnNow !== undefined) return pn < pnNow;
+  return !!cut && t < cut;
+}
+
+/** Merge incoming marks (and their tombstones) into ours. Pure: returns new objects. cut = port close time ('' = none),
+ *  pnNow = port number of the open plan (none = time only). */
+export function mergeMarkSets(mine: MarkSet, inc: MarkSet, cut: string, pnNow?: number): MarksMerge {
   const marks = { ...mine.marks };
   const cleared = { ...mine.cleared };
   const clearedV: ClearedV = { ...(mine.clearedV ?? {}) };
@@ -94,7 +104,7 @@ export function mergeMarkSets(mine: MarkSet, inc: MarkSet, cut: string): MarksMe
     // a real mark and a cleared time for one container should not both come; the newer wins
     const incM = realOk && !(tomb && GROUPS.some(g => incomingWins(real, tomb, g))) ? real : tomb;
     if (!incM) continue;
-    if (cut && incM.updatedAt < cut) { if (realOk) skipped++; continue; }
+    if (isClosedPort(incM.updatedAt, incM.pn, cut, pnNow)) { if (realOk) skipped++; continue; }
     const mineReal = marks[cont];
     const mineM = mineReal ?? (cleared[cont] ? clearedMark(cleared[cont], clearedV[cont]) : null);
     if (!mineM) {
@@ -120,6 +130,8 @@ export function mergeMarkSets(mine: MarkSet, inc: MarkSet, cut: string): MarksMe
     if (!Object.keys(out.v!).length) delete out.v;
     out.updatedAt = GROUPS.map(g => out.at![g] ?? '').reduce((x, y) => (y > x ? y : x), mineM.updatedAt);
     out.updatedBy = incM.updatedAt > mineM.updatedAt ? incM.updatedBy : mineM.updatedBy;
+    const pns = [mineM.pn, incM.pn].filter((n): n is number => typeof n === 'number');
+    if (pns.length) out.pn = Math.max(...pns); else delete out.pn;
     if (!hasContent(out)) {
       delete marks[cont];
       cleared[cont] = out.updatedAt;

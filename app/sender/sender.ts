@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import jsQR from 'jsqr';
 import { parseWorkbook } from '../src/parseWorkbook';
 import { DENSITY, encodeFrames, FrameCollector, parseFrame, type Density } from '../src/qrTransfer';
-import { mergeMarkSets, type Cleared, type ClearedV } from '../src/merge';
+import { isClosedPort, mergeMarkSets, type Cleared, type ClearedV } from '../src/merge';
 import { fmtLocal, fmtWhen, isInRange, logCsv, statusOf, type LogEntry, type Mark, type Marks, type Plan, type Reefer } from '../src/model';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -115,12 +115,12 @@ function mergeIn(incoming: Marks, inLog: LogEntry[] | undefined, from: string, i
   const cut = plan?.cutoff ?? ''; // closed port (Excel CLOSE PORT would skip it too)
   // per group of fields: the later change (higher version counter) wins (same merge as on the phones)
   const r = mergeMarkSets({ marks, cleared, clearedV },
-    { marks: incoming, cleared: inCleared && typeof inCleared === 'object' ? inCleared : {}, clearedV: inClearedV && typeof inClearedV === 'object' ? inClearedV : {} }, cut);
+    { marks: incoming, cleared: inCleared && typeof inCleared === 'object' ? inCleared : {}, clearedV: inClearedV && typeof inClearedV === 'object' ? inClearedV : {} }, cut, plan?.portNo);
   marks = r.marks; cleared = r.cleared; clearedV = r.clearedV;
   const updated = r.updated, old = r.skipped;
   const key = (e: LogEntry) => `${e.t}|${e.by}|${e.action}|${e.cont ?? ''}|${e.detail ?? ''}`;
   const seen = new Set(log.map(key));
-  for (const e of inLog ?? []) if (!seen.has(key(e)) && !(cut && e.t < cut)) log.push(e);
+  for (const e of inLog ?? []) if (!seen.has(key(e)) && !isClosedPort(e.t, e.pn, cut, plan?.portNo)) log.push(e);
   log.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
   sources.push(`${from}: ${Object.keys(incoming).length} marks (${updated} newer${old ? `, ${old} of the closed port ignored` : ''})`);
   renderMarks();
@@ -145,6 +145,7 @@ function rowsForExport() {
         tags: m.tags.join('; '), note: m.note,
         flag: m.notInPlan ? 'not in plan' : m.movedFrom ? `moved from ${m.movedFrom}` : '',
         updated: m.updatedAt,
+        pn: m.pn !== undefined ? String(m.pn) : '',
         // In range: phone time then (its zone) and who, empty when not in range
         range: isInRange(m) ? `${fmtLocal(m.inRangeAt, false, m.inRangeTz)} ${m.inRangeBy || '?'}` : '',
         rangeShow: isInRange(m) ? `${fmtWhen(m.inRangeAt, m.inRangeTz)} ${m.inRangeBy || '?'}` : '',
@@ -197,9 +198,10 @@ function download(text: string, name: string) {
 function saveCsv() {
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
   // TIME = phone clock then (its zone), UTC = the same moment in UTC; IN RANGE = time + who (newest last column, older macros skip it)
-  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC,IN RANGE'];
-  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc, r.range].map(q).join(','));
-  for (const r of clearedRows()) lines.push([r.cont, r.pos, r.pol, r.pod, '', '', '', '', '', '', 'cleared', r.updated, r.utc, ''].map(q).join(','));
+  // PORT NO = port number of the last change (workbook v34 cuts closed ports by it; empty = by time)
+  const lines = ['CONTAINER,POSITION,POL,POD,STATUS,TIME,BY,FOUND AT,TAGS,NOTE,FLAG,UPDATED,UTC,IN RANGE,PORT NO'];
+  for (const r of rowsForExport()) lines.push([r.cont, r.pos, r.pol, r.pod, r.status, r.when, r.by, r.found, r.tags, r.note, r.flag, r.updated, r.utc, r.range, r.pn].map(q).join(','));
+  for (const r of clearedRows()) lines.push([r.cont, r.pos, r.pol, r.pod, '', '', '', '', '', '', 'cleared', r.updated, r.utc, '', ''].map(q).join(','));
   download('﻿' + lines.join('\r\n'), 'reefer-marks');
 }
 

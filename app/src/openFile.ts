@@ -65,7 +65,7 @@ export async function mergeMarksFile(f: File): Promise<string> {
   if (r.same) parts.push(`${r.same} already up to date here`);
   parts.push(`${r.logAdded} log lines added`);
   let msg = parts.join(', ') + '.';
-  if (r.skipped) msg += ` ${r.skipped} marks are older than the port close on this phone${r.cutoff ? ` (${fmtTime(r.cutoff)})` : ''} and were ignored: they belong to a closed port.`;
+  if (r.skipped) msg += ` ${r.skipped} marks were made before the port close on this phone (by port number or time)${r.cutoff ? ` (${fmtTime(r.cutoff)})` : ''} and were ignored: they belong to a closed port.`;
   if (!r.updated && !r.same && !r.skipped) msg += ' The file has no marks.';
   msg += otherPortNote(r.otherPort);
   return msg;
