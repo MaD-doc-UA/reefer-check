@@ -1,13 +1,15 @@
 import { useState } from 'preact/hooks';
-import { BAY_GROUPS, bayGroupLabel, fmtElapsed, isDg, isInRange, isOverdue, remindFor, SPECIAL_KINDS, SPECIAL_LABEL, specialKind, statusOf, type Plan, type Reefer } from '../model';
+import { fmtElapsed, isDg, isInRange, isOverdue, remindFor, SPECIAL_KINDS, SPECIAL_LABEL, specialKind, statusOf, type Plan, type Reefer } from '../model';
 import { forgetNotInPlan, useStore } from '../store';
+import { layoutOf } from '../layout';
 import { categoryOf, fmtPos, fmtTemp, isDone, passes, restowHere, placed, type Filter } from '../view';
 
 export function BayList({ plan, filter, onBay, now, hl }: { plan: Plan; filter: Filter; onBay: (b: number) => void; now: number; hl?: Record<string, 'new' | 'moved'> }) {
   const { marks, settings } = useStore();
+  const layout = layoutOf(plan);
   return (
     <div class="bay-list">
-      {BAY_GROUPS.map(b => {
+      {layout.bays.map(b => {
         const rs = plan.reefers.filter(r => placed(r, filter).plugBay === b && passes(r, filter));
         const done = rs.filter(r => isDone(marks[r.cont], filter)).length;
         const disc = rs.filter(r => statusOf(marks[r.cont]) === 'disconnected').length;
@@ -16,7 +18,7 @@ export function BayList({ plan, filter, onBay, now, hl }: { plan: Plan; filter: 
         const pct = rs.length ? Math.round((done / rs.length) * 100) : 0;
         return (
           <button class={`bay-tile ${rs.length === 0 ? 'none' : done === rs.length ? 'complete' : ''} ${overdue ? 'has-overdue' : ''}`} onClick={() => onBay(b)}>
-            <span class="bay-name">{bayGroupLabel(b)}</span>
+            <span class="bay-name">{layout.label(b)}</span>
             <span class="bay-count">{done}/{rs.length}{disc > 0 ? <span class="disc-count"> · {disc} off</span> : null}</span>
             {(issues + overdue) > 0 && <span class="badge">{issues + overdue}</span>}
             <span class="bar"><span style={{ width: `${pct}%` }} /></span>
@@ -29,7 +31,8 @@ export function BayList({ plan, filter, onBay, now, hl }: { plan: Plan; filter: 
 
 /** range = show the green "In range" dot (Special and Search lists) */
 function ReeferRow({ r, onOpen, now, range, tdiff }: { r: Reefer; onOpen: (r: Reefer) => void; now?: number; range?: boolean; tdiff?: boolean }) {
-  const { marks } = useStore();
+  const { marks, plan } = useStore();
+  const layout = layoutOf(plan);
   const m = marks[r.cont];
   const st = statusOf(m);
   return (
@@ -37,10 +40,10 @@ function ReeferRow({ r, onOpen, now, range, tdiff }: { r: Reefer; onOpen: (r: Re
       <i class={`dot c-${categoryOf(r)}`} />
       <span class="li-main">
         <b>{r.cont}{range && isInRange(m) ? <i class="range-dot" title="In range" /> : null}</b>
-        <span class="muted">bay {bayGroupLabel(r.plugBay)} · {fmtPos(r.pos)} · {r.pol}→{r.pod} · {fmtTemp(r.temp)}{specialKind(r) === 'SF' && isDg(r) ? ' · DG' : ''}{r.carried ? ' · arrival plan' : ''}</span>
+        <span class="muted">bay {layout.label(r.plugBay)} · {fmtPos(r.pos)} · {r.pol}→{r.pod} · {fmtTemp(r.temp)}{specialKind(r) === 'SF' && isDg(r) ? ' · DG' : ''}{r.carried ? ' · arrival plan' : ''}</span>
         {tdiff && <span class="li-warn">Set <b>{fmtTemp(r.temp)}</b> / Manifest {fmtTemp(r.manTemp)}</span>}
         {st === 'disconnected' && <span class="li-warn">disconnected {fmtElapsed(m?.disconnectedAt, now)} ago by {m?.disconnectedBy || '?'}</span>}
-        {m?.foundBay !== undefined && <span class="li-note">found {m.foundPos ? fmtPos(m.foundPos) : `in bay ${bayGroupLabel(m.foundBay)}`}</span>}
+        {m?.foundBay !== undefined && <span class="li-note">found {m.foundPos ? fmtPos(m.foundPos) : `in bay ${layout.label(m.foundBay)}`}</span>}
         {m && (m.tags.length > 0 || m.note) && <span class="li-note">{[...m.tags, m.note].filter(Boolean).join(' · ')}</span>}
       </span>
       {st === 'connected' && <span class="tick-big">✓</span>}
@@ -63,7 +66,7 @@ export function Search({ plan, onOpen, bay }: { plan: Plan; onOpen: (r: Reefer) 
         value={q}
         onInput={e => setQ((e.target as HTMLInputElement).value)}
       />
-      {bay >= 0 && <p class="muted small">Checking bay {bayGroupLabel(bay)}: open a result to mark it as found in this bay.</p>}
+      {bay >= 0 && <p class="muted small">Checking bay {layoutOf(plan).label(bay)}: open a result to mark it as found in this bay.</p>}
       {needle.length > 0 && needle.length < 3 && <p class="muted">Type at least 3 characters.</p>}
       {needle.length >= 3 && res.length === 0 && <p class="muted">Not in the plan. If the container is on board, note it on the bay where you found it.</p>}
       {res.map(r => <ReeferRow r={r} onOpen={onOpen} range />)}

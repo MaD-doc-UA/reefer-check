@@ -1,18 +1,20 @@
 // All bays on one page, like the Overview sheet of the workbook: plug slots light, reefers in their category colour.
-import { BAY_GROUPS, DECK_TIERS, HOLD_TIERS, ROWS_ORDER, bayGroupLabel, pad2, plugBayOf, type Plan, type Reefer } from '../model';
+import { pad2, type Plan, type Reefer } from '../model';
 import { useStore } from '../store';
 import { CATEGORY_LABEL, categoryOf, isDone, passes, type Category, type Filter } from '../view';
 import { bayCells, cellKey, type CellData } from '../bayCells';
+import { layoutOf } from '../layout';
 
 const LEGEND: Category[] = ['normal', 'attention', 'note', 'pharma', 'ct', 'ca', 'superfreezer'];
 
 export function Overview({ plan, filter, onBay, hl }: { plan: Plan; filter: Filter; onBay: (b: number) => void; hl?: Record<string, 'new' | 'moved'> }) {
   const { marks } = useStore();
 
-  // tiers that have plugs anywhere on the ship: every panel uses the same grid, as on the sheet
-  const tiers = new Set(plan.slots.map(p => +p.slice(4, 6)));
-  const deckTiers = DECK_TIERS.filter(t => tiers.has(t));
-  const holdTiers = HOLD_TIERS.filter(t => tiers.has(t));
+  // rows and tiers that have plugs anywhere on the ship: every panel uses the same grid, as on the sheet
+  const layout = layoutOf(plan);
+  const { rows, deckTiers, holdTiers } = layout;
+  // a ship with more than 14 rows gets wider panels (one per line on a phone), so the row numbers stay readable
+  const size = { '--ov-cols': rows.length, '--ov-min': `${Math.max(160, Math.round(23 + rows.length * 7.4))}px` };
 
   const shown = plan.reefers.filter(r => passes(r, filter));
   const ports = plan.ports.filter(p => shown.some(r => r.pol === p || r.pod === p));
@@ -33,7 +35,7 @@ export function Overview({ plan, filter, onBay, hl }: { plan: Plan; filter: Filt
       {ts.map(t => (
         <>
           <span class="ov-tier">{pad2(t)}</span>
-          {ROWS_ORDER.map(row => {
+          {rows.map(row => {
             const c = cells.get(cellKey(row, t));
             return c?.slot ? <span class="ov-cell slot">{cellContent(c)}</span> : <span class="ov-cell" />;
           })}
@@ -43,12 +45,11 @@ export function Overview({ plan, filter, onBay, hl }: { plan: Plan; filter: Filt
   );
 
   return (
-    <div class="overview">
+    <div class="overview" style={size}>
       <div class="ov-bays">
-        {BAY_GROUPS.map(b => {
+        {layout.bays.map(b => {
           const { cells, inBay } = bayCells(plan, b, filter);
-          const hasDeck = plan.slots.some(p => plugBayOf(+p.slice(0, 2)) === b && +p.slice(4, 6) >= 80);
-          const hasHold = plan.slots.some(p => plugBayOf(+p.slice(0, 2)) === b && +p.slice(4, 6) < 80);
+          const { deck: hasDeck, hold: hasHold } = layout.has(b);
           const rs = inBay.filter(r => passes(r, filter));
           const done = rs.filter(r => isDone(marks[r.cont], filter)).length;
           return (
@@ -56,12 +57,12 @@ export function Overview({ plan, filter, onBay, hl }: { plan: Plan; filter: Filt
               <div class="ov-inner">
               <div class="ov-block ov-head">
                 <span class="ov-tier" />
-                {ROWS_ORDER.map(row => <span class="ov-rowno">{pad2(row)}</span>)}
+                {rows.map(row => <span class="ov-rowno">{pad2(row)}</span>)}
               </div>
               {hasDeck && block(cells, deckTiers)}
               {hasHold && <div class="ov-gap" />}
               {hasHold && block(cells, holdTiers)}
-              <span class="ov-label">BAY {bayGroupLabel(b)}<span class="muted"> · {done}/{rs.length}</span></span>
+              <span class="ov-label">BAY {layout.label(b)}<span class="muted"> · {done}/{rs.length}</span></span>
               </div>
             </button>
           );

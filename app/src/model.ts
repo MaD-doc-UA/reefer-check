@@ -210,20 +210,10 @@ export interface LogEntry {
   pn?: number;      // port number of the plan then (workbook v34 and later; older: none)
 }
 
-/** Bay groups exactly as the Excel bay sheets. */
-export const BAY_GROUPS: number[] = [2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62, 66];
-
-export const ROWS_ORDER = [14, 12, 10, 8, 6, 4, 2, 1, 3, 5, 7, 9, 11, 13];
-export const DECK_TIERS = [84, 82, 80];
-export const HOLD_TIERS = [12, 10, 8, 6, 4, 2];
+export const isDeckTier = (tier: number) => tier >= 80;
 
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
-}
-
-export function bayGroupLabel(g: number): string {
-  if (g === 58 || g === 66) return pad2(g);
-  return `${pad2(g)}.${pad2(g + 1)}`;
 }
 
 /** Plug bay (bay group) for any bay number - same rule as LOADING col P. */

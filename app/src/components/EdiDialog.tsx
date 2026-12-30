@@ -1,6 +1,7 @@
 // An EDI (BAPLIE) opened on top of the plan: the summary with Cancel / View only / Apply, and the read-only PRELIM view.
 import { useState } from 'preact/hooks';
-import { bayGroupLabel, type Reefer } from '../model';
+import { type Reefer } from '../model';
+import { layoutOf } from '../layout';
 import { applyEdiUpdate, cancelEdi, showPrelim } from '../store';
 import type { EdiUpdate } from '../ediUpdate';
 import { fmtPos, fmtTemp, type Filter } from '../view';
@@ -45,7 +46,7 @@ export function EdiDialog({ u, onApplied }: { u: EdiUpdate; onApplied: (msg: str
             <b>Set point differs from manifest:</b>
             <div class="tdiff-list">
               {u.tempDiffs.map(t => (
-                <div class="small">bay {bayGroupLabel(t.bay)} · {fmtPos(t.pos)} · {t.cont} · Set <b class="bad">{fmtTemp(t.set)}</b> / Manifest {fmtTemp(t.man)}</div>
+                <div class="small">bay {layoutOf(u.plan).label(t.bay)} · {fmtPos(t.pos)} · {t.cont} · Set <b class="bad">{fmtTemp(t.set)}</b> / Manifest {fmtTemp(t.man)}</div>
               ))}
             </div>
           </div>
@@ -104,7 +105,7 @@ export function PrelimView({ u, now }: { u: EdiUpdate; now: number }) {
       {sel && (
         <div class="card prelim-sel">
           <b>{sel.cont}</b>
-          <div class="small">{fmtPos(sel.pos)} · bay {bayGroupLabel(sel.plugBay)} · {sel.pol}→{sel.pod} · {fmtTemp(sel.temp)}</div>
+          <div class="small">{fmtPos(sel.pos)} · bay {layoutOf(u.plan).label(sel.plugBay)} · {sel.pol}→{sel.pod} · {fmtTemp(sel.temp)}</div>
           {hl[sel.cont] === 'new' && <div class="small">New: not in the open plan{sel.noManifest ? ', no manifest data' : ''}.</div>}
           {from.has(sel.cont) && <div class="small">Moved from {fmtPos(from.get(sel.cont)!)}.</div>}
           {sel.tempDiff && <div class="small bad">Manifest temp {fmtTemp(sel.manTemp)}: differs.</div>}

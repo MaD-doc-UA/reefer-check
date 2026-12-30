@@ -349,7 +349,7 @@ input.text { border: 1px solid var(--line); border-radius: 8px; background: var(
 }
 :root[data-theme="dark"] { --ov-slot: #2b3b40; --ov-line: #44575c; }
 .layout-seg { max-width: 280px; }
-.ov-bays { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px 8px; align-items: start; }
+.ov-bays { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--ov-min, 160px), 100%), 1fr)); gap: 10px 8px; align-items: start; }
 .ov-bay {
   display: block; width: 100%; min-width: 0; padding: 6px 5px 4px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--surface); color: var(--text); text-align: center; font: inherit;
@@ -359,7 +359,7 @@ input.text { border: 1px solid var(--line); border-radius: 8px; background: var(
 .ov-inner { container-type: inline-size; width: 100%; display: flex; flex-direction: column; }
 /* very narrow panels: row numbers do not fit, keep only the tier labels */
 @container (max-width: 135px) { .ov-inner .ov-head { display: none; } }
-.ov-block { display: grid; grid-template-columns: 11px repeat(14, 1fr); }
+.ov-block { display: grid; grid-template-columns: 11px repeat(var(--ov-cols, 14), 1fr); }
 .ov-head { margin-bottom: 1px; }
 .ov-rowno, .ov-tier { font-size: 6px; line-height: 1.3; color: var(--muted); overflow: hidden; white-space: nowrap; }
 .ov-tier { align-self: center; text-align: left; }

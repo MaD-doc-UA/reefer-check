@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
-import { BAY_GROUPS, RANGE_OFF_TAGS, SPECIAL_LABEL, TAGS, bayGroupLabel, fmtElapsed, fmtWhen, isDg, isInRange, pad2, plugBayOf, specialKind, statusOf, type Reefer, type Status, type Tag } from '../model';
+import { RANGE_OFF_TAGS, SPECIAL_LABEL, TAGS, fmtElapsed, fmtWhen, isDg, isInRange, pad2, isDeckTier, plugBayOf, specialKind, statusOf, type Reefer, type Status, type Tag } from '../model';
 import { markFound, setInRange, setNote, setStatus, setTags, useStore } from '../store';
+import { layoutOf } from '../layout';
 import { CATEGORY_LABEL, categoryOf, fmtNum, fmtPos, fmtTemp, type Filter } from '../view';
 
 interface Props {
@@ -49,14 +50,12 @@ function actionsFor(status: Status | undefined, mode: Filter['mode'], restow: bo
 
 const fmtTime = fmtWhen;
 
-const ROW_ORDER = [14, 12, 10, 8, 6, 4, 2, 1, 3, 5, 7, 9, 11, 13];
-
 /** Valid slots of a bay group split into tier -> row -> slot (40' / 20' fore / 20' aft). */
-function slotTree(slots: string[], bay: number) {
+function slotTree(slots: string[], bay: number, rowOrder: number[]) {
   const inBay = slots.filter(p => plugBayOf(+p.slice(0, 2)) === bay);
   const tiers = [...new Set(inBay.map(p => +p.slice(4, 6)))].sort((a, b) => b - a);
   const rowsAt = (tier: number) =>
-    ROW_ORDER.filter(r => inBay.some(p => +p.slice(4, 6) === tier && +p.slice(2, 4) === r));
+    rowOrder.filter(r => inBay.some(p => +p.slice(4, 6) === tier && +p.slice(2, 4) === r));
   const sizesAt = (tier: number, row: number) =>
     inBay
       .filter(p => +p.slice(4, 6) === tier && +p.slice(2, 4) === row)
@@ -88,7 +87,8 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
   const rangeBlocked = st === 'connected' && !!m?.tags.some(t => RANGE_OFF_TAGS.includes(t));
   const otherBay = contextBay !== null && contextBay !== r.plugBay;
   const history = log.filter(e => e.cont === r.cont).slice(-20).reverse();
-  const tree = slotTree(plan?.slots ?? [], bay);
+  const layout = layoutOf(plan);
+  const tree = slotTree(plan?.slots ?? [], bay, layout.rows);
   const rows = tier ? tree.rowsAt(tier) : [];
   const sizes = tier && row >= 0 ? tree.sizesAt(tier, row) : [];
   const pickTier = (t: number) => { setTier(t); setRow(-1); setPos(''); };
@@ -118,7 +118,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
         <div class="sheet-head">
           <div>
             <div class="cont-no">{r.cont.slice(0, 4)} <b>{r.cont.slice(4)}</b></div>
-            <div class="muted">Bay {bayGroupLabel(r.plugBay)} · pos {fmtPos(r.pos)} · {r.deck ? 'DECK' : 'HOLD'}</div>
+            <div class="muted">Bay {layout.label(r.plugBay)} · pos {fmtPos(r.pos)} · {r.deck ? 'DECK' : 'HOLD'}</div>
           </div>
           <button class="icon-btn" onClick={close} aria-label="Close">✕</button>
         </div>
@@ -143,7 +143,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
         {m?.movedFrom && <div class="warn">Plan changed: you checked it at {fmtPos(m.movedFrom)}, new plan says {fmtPos(r.pos)}. Check again.</div>}
         {m?.foundBay !== undefined && (
           <div class="warn">
-            Found {m.foundPos ? `at ${fmtPos(m.foundPos)} (bay ${bayGroupLabel(m.foundBay)})` : `in bay ${bayGroupLabel(m.foundBay)}`}, plan says {fmtPos(r.pos)}.
+            Found {m.foundPos ? `at ${fmtPos(m.foundPos)} (bay ${layout.label(m.foundBay)})` : `in bay ${layout.label(m.foundBay)}`}, plan says {fmtPos(r.pos)}.
           </div>
         )}
 
@@ -177,7 +177,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
         {!picking && (
           <>
             {otherBay && (
-              <button class="big-btn alt" onClick={() => startPick(contextBay!)}>Found here in bay {bayGroupLabel(contextBay!)}…</button>
+              <button class="big-btn alt" onClick={() => startPick(contextBay!)}>Found here in bay {layout.label(contextBay!)}…</button>
             )}
             <button class="link-btn" onClick={() => startPick(contextBay ?? r.plugBay)}>Not in its planned slot? Set where it was found</button>
           </>
@@ -189,12 +189,12 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
             <div class="row-inline">
               <label class="muted" for="pickBay">Bay</label>
               <select id="pickBay" value={bay} onChange={e => { setBay(+(e.target as HTMLSelectElement).value); pickTier(0); }}>
-                {BAY_GROUPS.map(b => <option value={b}>{bayGroupLabel(b)}</option>)}
+                {layout.bays.map(b => <option value={b}>{layout.label(b)}</option>)}
               </select>
               <label class="muted" for="pickTier">Tier</label>
               <select id="pickTier" value={tier} onChange={e => pickTier(+(e.target as HTMLSelectElement).value)}>
                 <option value={0}>?</option>
-                {tree.tiers.map(t => <option value={t}>{pad2(t)}{t >= 80 ? ' deck' : ''}</option>)}
+                {tree.tiers.map(t => <option value={t}>{pad2(t)}{isDeckTier(t) ? ' deck' : ''}</option>)}
               </select>
               <label class="muted" for="pickRow">Row</label>
               <select id="pickRow" value={row} disabled={!tier} onChange={e => pickRow(+(e.target as HTMLSelectElement).value)}>
@@ -212,7 +212,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
               <p class="muted small">Planned there: {plan.reefers.filter(x => x.pos === pos).map(x => x.cont).join(', ')}</p>
             )}
             <div class="row-inline">
-              <button class="small-btn primary" onClick={confirmFound}>Confirm{pos ? ` ${pad2(+pos.slice(0, 2))} ${pos.slice(2, 4)} ${pos.slice(4, 6)}` : ` bay ${bayGroupLabel(bay)}`}</button>
+              <button class="small-btn primary" onClick={confirmFound}>Confirm{pos ? ` ${pad2(+pos.slice(0, 2))} ${pos.slice(2, 4)} ${pos.slice(4, 6)}` : ` bay ${layout.label(bay)}`}</button>
               <button class="small-btn" onClick={() => setPicking(false)}>Cancel</button>
             </div>
           </div>

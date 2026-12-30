@@ -1,7 +1,8 @@
-import { DECK_TIERS, HOLD_TIERS, ROWS_ORDER, bayGroupLabel, fmtElapsed, isInRange, isOverdue, pad2, RANGE_OFF_TAGS, remindFor, plugBayOf, statusOf, type Plan, type Reefer, type Status } from '../model';
+import { fmtElapsed, isInRange, isOverdue, pad2, RANGE_OFF_TAGS, remindFor, statusOf, type Plan, type Reefer, type Status } from '../model';
 import { setInRange, setStatus, useStore } from '../store';
 import { categoryOf, isDone, passes, restowHere, shortNo, type Filter } from '../view';
 import { bayCells, cellKey, type CellData } from '../bayCells';
+import { layoutOf } from '../layout';
 
 interface Props {
   plan: Plan;
@@ -41,7 +42,8 @@ export function BayView({ plan, bay, filter, quickMark, rangeMode, onOpen, onBay
   const inRange = connected.filter(r => isInRange(marks[r.cont])).length;
   const foundHere = Object.entries(marks).filter(([, m]) => m.foundBay === bay);
 
-  const usedRows = ROWS_ORDER.filter(row => [...DECK_TIERS, ...HOLD_TIERS].some(t => cells.get(key(row, t))?.slot));
+  const layout = layoutOf(plan);
+  const usedRows = layout.rows.filter(row => [...layout.deckTiers, ...layout.holdTiers].some(t => cells.get(key(row, t))?.slot));
   const tiersWith = (tiers: number[]) => tiers.filter(t => usedRows.some(row => cells.get(key(row, t))?.slot));
 
   const tap = (r: Reefer) => {
@@ -127,14 +129,14 @@ export function BayView({ plan, bay, filter, quickMark, rangeMode, onOpen, onBay
     <div class="bay-view">
       <div class="bay-head">
         <button class="icon-btn" onClick={() => onBay(-1)} aria-label="All bays">‹</button>
-        <h2>Bay {bayGroupLabel(bay)}</h2>
+        <h2>Bay {layout.label(bay)}</h2>
         {inRange > 0 && <span class="range-count"><i class="range-dot" />In range {inRange}/{connected.length}</span>}
         <span class="progress-text">{done}/{shown.length}</span>
       </div>
-      {grid(tiersWith(DECK_TIERS), 'DECK')}
-      {grid(tiersWith(HOLD_TIERS), 'HOLD')}
+      {grid(tiersWith(layout.deckTiers), 'DECK')}
+      {grid(tiersWith(layout.holdTiers), 'HOLD')}
       <p class="muted small">
-        {plan.slots.some(p => { const b = +p.slice(0, 2); return b % 2 === 1 && plugBayOf(b) === bay; }) &&
+        {layout.has(bay).odd &&
           `20A / 20F = 20' container aft (${pad2(bay + 1)}) / fore (${pad2(bay - 1)}). Two 20's in one slot are shown one above the other. `}
         {filter.mode === 'board' && 'Reefers on board now: those that travel on past this port by the plan, plus anything marked Connected here. Disconnected / discharged are in DISCH; ALL shows the whole plan.'}
         {(filter.mode === 'pol' || filter.mode === 'pod') && filter.port && `Only ${filter.mode === 'pol' ? 'LOAD' : 'DISCH'} ${filter.port} reefers are shown; ALL shows the whole ship.`}
