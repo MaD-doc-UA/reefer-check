@@ -1,33 +1,46 @@
 // Data model shared by the parser, the store and the UI.
 
-export type SpecialType = 'CT' | 'CA' | 'PHARMA' | 'SF' | 'DG' | '';
+export type SpecialType = 'CT' | 'CA' | 'PHA' | 'SF' | 'DG' | 'DG / PHA' | '';
 
 /** Special kinds of the Special tab (one per reefer). */
-export type SpecialKind = 'DG' | 'PHARMA' | 'CT' | 'CA' | 'SF';
-export const SPECIAL_KINDS: SpecialKind[] = ['DG', 'PHARMA', 'CT', 'CA', 'SF'];
-export const SPECIAL_LABEL: Record<SpecialKind, string> = { DG: 'DG', PHARMA: 'Pharma', CT: 'CT', CA: 'CA', SF: 'Superfreezer' };
+export type SpecialKind = 'DG' | 'DGPHA' | 'PHA' | 'CT' | 'CA' | 'SF';
+export const SPECIAL_KINDS: SpecialKind[] = ['DG', 'DGPHA', 'PHA', 'CT', 'CA', 'SF'];
+export const SPECIAL_LABEL: Record<SpecialKind, string> = { DG: 'DG', DGPHA: 'DG / PHA', PHA: 'PHA', CT: 'CT', CA: 'CA', SF: 'Superfreezer' };
 
-/** Carries dangerous goods: DG on the Special sheet, or DG lines in the EDI. */
+/** Words of the Special type: "DG / PHA" = both; PHARMA (workbooks before v36) = PHA, COT = CT. */
+function typeWords(r: Reefer): string[] {
+  return (r.special ?? '').toUpperCase().replace(/PHARMA/g, 'PHA').replace(/\bCOT\b/g, 'CT').split(/[^A-Z0-9]+/).filter(Boolean);
+}
+
+/** Pharmaceutical cargo: PHA or DG / PHA on the Special sheet. */
+export function isPha(r: Reefer): boolean {
+  return typeWords(r).includes('PHA');
+}
+
+/** Carries dangerous goods: DG or DG / PHA on the Special sheet, or DG lines in the EDI. */
 export function isDg(r: Reefer): boolean {
-  return (r.special ?? '').toUpperCase() === 'DG' || !!r.dg?.length;
+  return typeWords(r).includes('DG') || !!r.dg?.length;
 }
 
 /**
  * Special kind of a reefer, or null. SF = Special sheet or set point <= -50 (it goes before DG: a DG superfreezer is SF);
- * CT / CA / pharma = Special sheet only (manifest); DG = Special sheet or DG lines in the EDI.
+ * CT / CA / PHA = Special sheet only (manifest); DG = Special sheet or DG lines in the EDI; DGPHA = both in one reefer.
+ * Any other text on the Special sheet (OTHER) counts as PHA: yellow, short reminder.
  */
 export function specialKind(r: Reefer): SpecialKind | null {
-  const s = (r.special ?? '').toUpperCase();
+  const w = typeWords(r);
+  const s = w.join(' ');
   const sf = r.temp !== null && r.temp <= -50;
   if (s === 'SF' || s === 'SUPERFREEZER' || sf) return 'SF';
   if (s === 'CT') return 'CT';
   if (s === 'CA') return 'CA';
+  if (isPha(r)) return isDg(r) ? 'DGPHA' : 'PHA';
   if (s === 'DG' || (!s && r.dg?.length)) return 'DG';
-  if (s) return 'PHARMA';
+  if (s) return 'PHA';
   return null;
 }
 
-/** Reminder after disconnect, hours: 30 min for SF / CA / CT / pharma, the phone setting for DG and the rest. */
+/** Reminder after disconnect, hours: 30 min for SF / CA / CT / PHA / DG + PHA, the phone setting for DG and the rest. */
 export function remindFor(r: Reefer | undefined, remindHours: number): number {
   const k = r ? specialKind(r) : null;
   return k && k !== 'DG' ? 0.5 : remindHours;

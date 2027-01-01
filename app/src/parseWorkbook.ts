@@ -119,7 +119,7 @@ export async function parseWorkbook(file: File): Promise<Plan> {
   const special = new Map<string, string>();
   for (const r of rowsOf(wb, 'Special').slice(1)) {
     const c = contNo(r[0]);
-    if (c.length >= 10) special.set(c, str(r[1]).toUpperCase() || 'PHARMA');
+    if (c.length >= 10) special.set(c, str(r[1]).toUpperCase() || 'OTHER');
   }
   const attention = new Map<string, string>();
   for (const r of rowsOf(wb, 'ATTENTION').slice(1)) {

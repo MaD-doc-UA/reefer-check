@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { RANGE_OFF_TAGS, SPECIAL_LABEL, TAGS, fmtElapsed, fmtWhen, isDg, isInRange, pad2, isDeckTier, plugBayOf, specialKind, statusOf, type Reefer, type Status, type Tag } from '../model';
+import { RANGE_OFF_TAGS, SPECIAL_LABEL, TAGS, fmtElapsed, fmtWhen, isDg, isInRange, isPha, pad2, isDeckTier, plugBayOf, specialKind, statusOf, type Reefer, type Status, type Tag } from '../model';
 import { markFound, setInRange, setNote, setStatus, setTags, useStore } from '../store';
 import { layoutOf } from '../layout';
 import { CATEGORY_LABEL, categoryOf, fmtNum, fmtPos, fmtTemp, type Filter } from '../view';
@@ -81,7 +81,7 @@ export function ContainerSheet({ reefer: r, contextBay, mode, restow, onClose }:
   const kind = specialKind(r);
   // special reefers by their Special-tab kind (a DG superfreezer: "Superfreezer · DG"), the rest as the Overview colours
   const typeText = kind
-    ? SPECIAL_LABEL[kind] + (kind === 'SF' && isDg(r) ? ' · DG' : '') + (kind === 'PHARMA' && r.special ? ` (${r.special})` : '')
+    ? (kind === 'PHA' && !isPha(r) ? `Special (${r.special})` : SPECIAL_LABEL[kind]) + (kind === 'SF' && isDg(r) ? ' · DG' : '') + (kind === 'SF' && isPha(r) ? ' · PHA' : '')
     : CATEGORY_LABEL[cat];
   const inRange = isInRange(m);
   const rangeBlocked = st === 'connected' && !!m?.tags.some(t => RANGE_OFF_TAGS.includes(t));

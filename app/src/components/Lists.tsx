@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { fmtElapsed, isDg, isInRange, isOverdue, remindFor, SPECIAL_KINDS, SPECIAL_LABEL, specialKind, statusOf, type Plan, type Reefer } from '../model';
+import { fmtElapsed, isDg, isInRange, isOverdue, isPha, remindFor, SPECIAL_KINDS, SPECIAL_LABEL, specialKind, statusOf, type Plan, type Reefer } from '../model';
 import { forgetNotInPlan, useStore } from '../store';
 import { layoutOf } from '../layout';
 import { categoryOf, fmtPos, fmtTemp, isDone, passes, restowHere, placed, type Filter } from '../view';
@@ -40,7 +40,7 @@ function ReeferRow({ r, onOpen, now, range, tdiff }: { r: Reefer; onOpen: (r: Re
       <i class={`dot c-${categoryOf(r)}`} />
       <span class="li-main">
         <b>{r.cont}{range && isInRange(m) ? <i class="range-dot" title="In range" /> : null}</b>
-        <span class="muted">bay {layout.label(r.plugBay)} · {fmtPos(r.pos)} · {r.pol}→{r.pod} · {fmtTemp(r.temp)}{specialKind(r) === 'SF' && isDg(r) ? ' · DG' : ''}{r.carried ? ' · arrival plan' : ''}</span>
+        <span class="muted">bay {layout.label(r.plugBay)} · {fmtPos(r.pos)} · {r.pol}→{r.pod} · {fmtTemp(r.temp)}{isPha(r) ? (isDg(r) ? ' · DG / PHA' : ' · PHA') : specialKind(r) === 'PHA' ? ` · ${r.special}` : specialKind(r) === 'SF' && isDg(r) ? ' · DG' : ''}{r.carried ? ' · arrival plan' : ''}</span>
         {tdiff && <span class="li-warn">Set <b>{fmtTemp(r.temp)}</b> / Manifest {fmtTemp(r.manTemp)}</span>}
         {st === 'disconnected' && <span class="li-warn">disconnected {fmtElapsed(m?.disconnectedAt, now)} ago by {m?.disconnectedBy || '?'}</span>}
         {m?.foundBay !== undefined && <span class="li-note">found {m.foundPos ? fmtPos(m.foundPos) : `in bay ${layout.label(m.foundBay)}`}</span>}
@@ -104,7 +104,7 @@ export function Issues({ plan, filter, onOpen, now }: { plan: Plan; filter: Filt
 
   return (
     <div class="issues">
-      {section('Disconnected too long: confirm discharge', overdue, `Unplugged but not confirmed off board. Check that they were really lifted. Reminder: SF / CA / CT / pharma after 30 min, others after ${settings.remindHours} h.`, 'card-alert')}
+      {section('Disconnected too long: confirm discharge', overdue, `Unplugged but not confirmed off board. Check that they were really lifted. Reminder: SF / CA / CT / PHA after 30 min, others after ${settings.remindHours} h.`, 'card-alert')}
       {section('Disconnected, waiting for discharge', waiting)}
       {section('Position changed after new plan', moved, 'You marked these before the plan changed. Check them again.')}
       {notInPlan.length > 0 && (

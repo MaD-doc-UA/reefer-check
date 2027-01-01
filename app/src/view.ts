@@ -1,5 +1,5 @@
 // Presentation helpers: colour category (same priority as the Excel Overview) and port filter.
-import { parsePos, plugBayOf, statusOf, type Mark, type Marks, type Reefer } from './model';
+import { isDg, parsePos, plugBayOf, statusOf, type Mark, type Marks, type Reefer } from './model';
 
 export type Category = 'attention' | 'note' | 'ct' | 'ca' | 'pharma' | 'superfreezer' | 'gas' | 'normal';
 
@@ -8,12 +8,12 @@ export function categoryOf(r: Reefer): Category {
   if (r.posNote) return 'note';
   if (r.special) {
     const s = r.special.toUpperCase();
-    if (s === 'CT') return 'ct';
+    if (s === 'CT' || s === 'COT') return 'ct';
     if (s === 'CA') return 'ca';
     // v30 workbook: superfreezers come onto Special as SF (gas reefers as CA)
     if (s === 'SF' || s === 'SUPERFREEZER') return 'superfreezer';
     // DG goes as the workbook Overview shows it (yellow), but a DG superfreezer is a superfreezer first
-    if (s === 'DG' && r.temp !== null && r.temp <= -50) return 'superfreezer';
+    if (isDg(r) && r.temp !== null && r.temp <= -50) return 'superfreezer';
     return 'pharma';
   }
   if (r.temp !== null && r.temp <= -50) return 'superfreezer';
@@ -27,7 +27,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   note: 'Position note',
   ct: 'CT',
   ca: 'CA',
-  pharma: 'Pharma / special',
+  pharma: 'PHA / DG / special',
   superfreezer: 'Superfreezer',
   gas: 'O2 / CO2 set',
   normal: 'Normal',
